@@ -159,3 +159,9 @@ details { margin-top: 10px; } summary { cursor: pointer; color: var(--blue); mar
 .arow input[type=text] { flex: 1 1 120px; width: auto; }
 .best { font-size: 13px; margin-top: 6px; }
 .login .hint { margin: 0; text-align: center; }
+
+/* "Sponsored by T Bone's Casino" button, using his site's colours and font */
+.sponsor { display: block; width: fit-content; margin: 26px auto 14px; padding: 7px 16px 8px; text-align: center; text-decoration: none;
+  font-family: Outfit, system-ui, sans-serif; font-weight: 900; font-size: 13px; letter-spacing: 2px; color: #111b21;
+  background: linear-gradient(135deg, #e9bd57, #b97824); border: 1px solid #f5dd88; border-radius: 9px; box-shadow: 0 0 20px #e6a83444; }
+.sponsor small { display: block; font-size: 8px; font-weight: 700; letter-spacing: 4px; text-transform: uppercase; color: #3a2a08; }
