@@ -381,14 +381,18 @@
       if (best) titles[best.name] = (titles[best.name] || 0) + 1;
       return best && best.name;
     });
-    var m1 = function (v) { return (v < 0 ? '-' : '') + '$' + (Math.round(Math.abs(v) / 1e5) / 10).toFixed(1) + 'M'; }; // millions, one decimal
+    // Millions to one decimal; anything under a million in thousands ($925K).
+    var m1 = function (v) {
+      var a = Math.abs(v);
+      return (v < 0 ? '-' : '') + '$' + (a < 1e6 ? Math.round(a / 1e3) + 'K' : (Math.round(a / 1e5) / 10).toFixed(1) + 'M');
+    };
     // Greener for bigger wins, redder for bigger losses, like the spreadsheet.
     function cell(v, max, cls) {
       if (v == null) return '<td class="' + (cls || '') + '"></td>';
       var a = (0.12 + 0.6 * Math.min(1, Math.abs(v) / max)).toFixed(2);
       return '<td class="' + (cls || '') + '" style="background-image:linear-gradient(rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '),rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '))">' + m1(v) + '</td>';
     }
-    var h = '<h2>All-time standings</h2><p class="hint">Net winnings by season, in millions. Gold box = won that season. Swipe sideways for older years.</p><div class="hist"><table><thead><tr><th class="stick">Player</th><th>All-time</th>' +
+    var h = '<h2>All-time standings</h2><p class="hint">Net winnings by season. Gold box = won that season. Swipe sideways for older years.</p><div class="hist"><table><thead><tr><th class="stick">Player</th><th>All-time</th>' +
       hist.seasons.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
     h += rows.map(function (r, i) {
       var t = titles[r.name];
