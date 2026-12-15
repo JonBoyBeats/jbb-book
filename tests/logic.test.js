@@ -1,0 +1,129 @@
+// Run with:  node tests/logic.test.js
+const assert = require('assert');
+const L = require('../js/logic.js');
+
+const K = 1000;
+const slate = {
+  allotment: 1000 * K, minBet: 100 * K,
+  games: {
+    a: { espnId: '1', awayAbbr: 'IU', homeAbbr: 'BYU', kickoff: '2026-12-19T01:00:00Z', spread: -1.5, total: 44.5 },
+    b: { espnId: '2', awayAbbr: 'IOWA', homeAbbr: 'TENN', kickoff: '2026-12-19T17:00:00Z', spread: -4, total: 40 },
+    c: { espnId: '3', awayAbbr: 'BOIS', homeAbbr: 'TEX', kickoff: '2026-12-19T20:30:00Z', spread: -18.5, total: 51.5 }
+  }
+};
+const ev = (away, home, state) => ({ awayScore: away, homeScore: home, state, detail: '' });
+const leg = (gameId, market, side) => ({ gameId, market, side });
+const bet = (type, stake, legs, extra) => Object.assign({ playerId: 'p1', type, stake, legs }, extra);
+
+// labels
+assert.strictEqual(L.legLabel(leg('a', 'spread', 'away'), slate.games.a), 'IU +1.5');
+assert.strictEqual(L.legLabel(leg('a', 'spread', 'home'), slate.games.a), 'BYU -1.5');
+assert.strictEqual(L.legLabel(leg('a', 'total', 'under'), slate.games.a), 'Under 44.5');
+
+// straight bets: $200K win returns $400K, loss returns 0
+let live = { 1: ev(20, 24, 'post') }; // BYU by 4, 44 points
+let g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret], ['won', 400 * K]);
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'spread', 'away')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret], ['lost', 0]);
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'total', 'under')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret], ['won', 400 * K]);
+
+// push returns the stake (TENN -4 wins by exactly 4; total 40 lands on 40)
+live = { 2: ev(18, 22, 'post') };
+g = L.gradeBet(bet('straight', 200 * K, [leg('b', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret, g.needsReview], ['push', 200 * K, false]);
+g = L.gradeBet(bet('straight', 200 * K, [leg('b', 'total', 'over')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret], ['push', 200 * K]);
+
+// parlays: 2-leg $100K returns $400K, 3-leg returns $700K
+live = { 1: ev(20, 24, 'post'), 2: ev(10, 30, 'post'), 3: ev(7, 40, 'post') };
+g = L.gradeBet(bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret], ['won', 400 * K]);
+g = L.gradeBet(bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home'), leg('c', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret], ['won', 700 * K]);
+// one losing leg kills it, even before the other games finish
+live = { 1: ev(30, 24, 'post') };
+g = L.gradeBet(bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret, g.value], ['lost', 0, 0]);
+
+// pushed parlay leg: drops to the smaller bet and is flagged for Jon
+live = { 1: ev(20, 24, 'post'), 2: ev(18, 22, 'post'), 3: ev(7, 40, 'post') };
+let p3 = bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home'), leg('c', 'spread', 'home')]);
+g = L.gradeBet(p3, slate, live);
+assert.deepStrictEqual([g.status, g.ret, g.needsReview], ['won', 400 * K, true]); // pays as a 2-leg
+let p2 = bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home')]);
+g = L.gradeBet(p2, slate, live);
+assert.deepStrictEqual([g.status, g.ret, g.needsReview], ['won', 200 * K, true]); // pays as a straight bet
+g = L.gradeBet(Object.assign({}, p2, { review: { confirmed: true } }), slate, live);
+assert.deepStrictEqual([g.ret, g.needsReview], [200 * K, false]);
+g = L.gradeBet(Object.assign({}, p2, { review: { confirmed: true, payout: 100 * K } }), slate, live); // Jon overrides
+assert.deepStrictEqual([g.status, g.ret, g.needsReview], ['push', 100 * K, false]);
+// pushed leg + losing leg is just a loss, nothing to review
+g = L.gradeBet(bet('parlay', 100 * K, [leg('a', 'spread', 'away'), leg('b', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.needsReview], ['lost', false]);
+
+// live grading
+live = { 1: ev(20, 24, 'in') };
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.ret, g.value, g.final], ['live', null, 400 * K, false]);
+g = L.gradeBet(bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.value], ['live', 100 * K]); // second game not started: still worth the stake
+g = L.gradeBet(bet('straight', 200 * K, [leg('c', 'spread', 'home')]), slate, live);
+assert.deepStrictEqual([g.status, g.value], ['open', 200 * K]);
+
+// totals mid-game: undecided until the game goes over
+live = { 1: ev(10, 10, 'in') };
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'total', 'over')]), slate, live);
+assert.deepStrictEqual([g.status, g.value], ['live', 200 * K]);
+live = { 1: ev(24, 21, 'in') };
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'total', 'over')]), slate, live);
+assert.deepStrictEqual([g.status, g.value], ['live', 400 * K]);
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'total', 'under')]), slate, live);
+assert.deepStrictEqual([g.status, g.value], ['live', 0]);
+
+// manual score beats ESPN
+const s2 = JSON.parse(JSON.stringify(slate));
+s2.games.a.manual = { on: true, away: 30, home: 0, final: true };
+g = L.gradeBet(bet('straight', 200 * K, [leg('a', 'spread', 'away')]), s2, { 1: ev(0, 30, 'post') });
+assert.strictEqual(g.status, 'won');
+
+// balance, standings
+live = { 1: ev(20, 24, 'post') };
+const bets = [
+  bet('straight', 300 * K, [leg('a', 'spread', 'home')]),                       // won -> 600
+  bet('straight', 200 * K, [leg('a', 'total', 'over')]),                        // lost -> 0
+  bet('straight', 100 * K, [leg('c', 'total', 'over')]),                        // open -> 100
+  bet('straight', 500 * K, [leg('a', 'spread', 'away')], { playerId: 'p2' })    // lost
+];
+assert.strictEqual(L.balance(slate, 'p1', bets), 400 * K);
+const st = L.standings(slate, [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }, { id: 'p3', name: 'C' }], bets, live);
+assert.deepStrictEqual(st.map(r => [r.name, r.total, r.unbet, r.inPlay]),
+  [['A', 1100 * K, 400 * K, 100 * K], ['C', 1000 * K, 1000 * K, 0], ['B', 500 * K, 500 * K, 0]]);
+
+// rooting guide: dead parlays drop out
+const rb = [
+  bet('straight', 300 * K, [leg('c', 'spread', 'home')]),
+  bet('parlay', 100 * K, [leg('a', 'spread', 'home'), leg('c', 'spread', 'home')]),               // alive (a won)
+  bet('parlay', 100 * K, [leg('a', 'spread', 'away'), leg('c', 'spread', 'away')], { playerId: 'p2' }) // dead
+];
+const r = L.rooting(slate, rb, live);
+assert.deepStrictEqual(r.c.spread.home, [{ playerId: 'p1', straight: 300 * K, parlay: 100 * K }]);
+assert.deepStrictEqual(r.c.spread.away, []);
+
+// validation
+const now = Date.parse('2026-12-18T12:00:00Z');
+const v = (legs, stake, bs, t, lv) => L.validateBet(slate, 'p1', legs, stake, bs || [], lv || {}, t || now);
+assert.strictEqual(v([leg('a', 'spread', 'home')], 100 * K), null);
+assert.ok(/Minimum/.test(v([leg('a', 'spread', 'home')], 50 * K)));
+assert.ok(/left/.test(v([leg('a', 'spread', 'home')], 700 * K, bets)));
+assert.ok(/both sides/.test(v([leg('a', 'spread', 'home'), leg('a', 'spread', 'away')], 100 * K)));
+assert.strictEqual(v([leg('a', 'spread', 'home'), leg('a', 'total', 'over')], 100 * K), null); // same game, spread + total is fine
+assert.ok(/kicked off/.test(v([leg('a', 'spread', 'home')], 100 * K, [], Date.parse('2026-12-19T01:00:00Z'))));
+assert.ok(/kicked off/.test(v([leg('a', 'spread', 'home')], 100 * K, [], now, { 1: ev(0, 0, 'in') })));
+assert.strictEqual(v([leg('b', 'spread', 'home')], 100 * K, [], Date.parse('2026-12-19T01:00:00Z')), null); // other games stay open
+assert.ok(/max/.test(v([leg('a', 'spread', 'home'), leg('b', 'spread', 'home'), leg('c', 'spread', 'home'), leg('c', 'total', 'over')], 100 * K)));
+const noLine = JSON.parse(JSON.stringify(slate)); noLine.games.a.spread = null;
+assert.ok(/No line/.test(L.validateBet(noLine, 'p1', [leg('a', 'spread', 'home')], 100 * K, [], {}, now)));
+
+console.log('All rule checks passed.');
