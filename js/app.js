@@ -359,7 +359,7 @@
     var d = D(), pid = curPool(), sid = curSlateId(), slate = sid && d.slates[sid];
     var h = '<header class="top"><div class="brand">JBB Book · Admin</div><span><button class="link" data-act="tab" data-tab="picks">← Back to the app</button> ' +
       '<button class="link" data-act="adminLogout">Lock admin</button></span></header><main class="admin">';
-    h += '<div class="banner warn"><b>No shared database yet.</b> Everything here is saved on this device only. Other phones will not see changes you make here until the database is connected.</div>';
+    if (!Store.shared) h += '<div class="banner warn"><b>No shared database yet.</b> Everything here is saved on this device only. Other phones will not see changes you make here until the database is connected.</div>';
 
     h += '<div class="agrid">';
     h += '<section class="card"><h2>Players</h2>' + players().map(function (p) {
@@ -728,5 +728,8 @@
     setInterval(tick, 30000);
     window.addEventListener('hashchange', function () { if (location.hash === '#admin') { ui.tab = 'admin'; scheduleRender(); } });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshScores(); });
+  }).catch(function (e) {
+    app.innerHTML = '<p class="muted pad">Could not load the pool (' + esc(e.message) + '). Check your connection and reopen the app.</p>';
   });
+
 })();

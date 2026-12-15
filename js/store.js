@@ -70,13 +70,43 @@
     }
   };
 
-  var adapter = LocalAdapter;
+  /* ---- Adapter: Firebase Realtime Database, shared by every phone. -------- */
+  var SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
+  var db = null;
+  function loadScript(src) {
+    return new Promise(function (ok, fail) {
+      var el = document.createElement('script');
+      el.src = src; el.onload = ok; el.onerror = function () { fail(new Error('Could not load ' + src)); };
+      document.head.appendChild(el);
+    });
+  }
+  var FirebaseAdapter = {
+    load: function () {
+      return loadScript(SDK + 'firebase-app-compat.js')
+        .then(function () { return loadScript(SDK + 'firebase-database-compat.js'); })
+        .then(function () {
+          window.firebase.initializeApp(window.JBB_FIREBASE);
+          db = window.firebase.database();
+          return db.ref().once('value');
+        })
+        .then(function (snap) { return snap.val(); });
+    },
+    write: function (path, value) {
+      db.ref(path).set(value).catch(function (e) { alert('That change could not be saved: ' + e.message); });
+    },
+    listen: function (cb) {
+      db.ref().on('value', function (snap) { cb(snap.val()); });
+    }
+  };
+
+  var adapter = window.JBB_FIREBASE ? FirebaseAdapter : LocalAdapter;
   var listeners = [];
 
   function notify() { listeners.forEach(function (fn) { fn(); }); }
 
   var Store = {
     data: null,
+    shared: !!window.JBB_FIREBASE, // true once every phone is on the same database
 
     init: function () {
       return adapter.load().then(function (d) {
