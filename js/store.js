@@ -1,0 +1,116 @@
+/* JBB Book — where the data lives.
+
+   Everything the app knows (players, pools, slates, games, lines, bets) is ONE
+   tree of data. The app only ever reads Store.data and writes with
+   Store.set('some/path', value). That is exactly how Firebase Realtime
+   Database works, so swapping phone storage for a shared database means
+   replacing the small "adapter" below and nothing else.
+
+   Shape of the tree (maps keyed by id, never arrays, except a bet's legs):
+     settings: { poolPassword, adminPassword }
+     players:  { id: { name, order } }
+     pools:    { id: { name, type, order, activeSlateId } }
+     slates:   { id: { poolId, name, league, allotment, minBet, linesLocked, order,
+                       games: { id: { espnId, awayName, awayAbbr, homeName, homeAbbr,
+                                      kickoff, spread (home team's line), total,
+                                      manual: { on, away, home, final } } } } }
+     bets:     { id: { slateId, playerId, type, stake, legs: [{ gameId, market, side }],
+                       placedAt, review: { confirmed, payout } } }
+*/
+(function () {
+  'use strict';
+
+  var KEY = 'jbb-book:data:v1';
+
+  // What a brand-new install starts with.
+  function seed() {
+    function game(espnId, awayName, awayAbbr, homeName, homeAbbr, kickoff) {
+      return { espnId: espnId, awayName: awayName, awayAbbr: awayAbbr, homeName: homeName, homeAbbr: homeAbbr, kickoff: kickoff, spread: null, total: null };
+    }
+    return {
+      settings: { poolPassword: 'jbb2026', adminPassword: 'commish' },
+      players: { p_jon: { name: 'Jon', order: 1 } },
+      pools: { million: { name: '$1 Million Picks', type: 'million', order: 1, activeSlateId: 'cfp_r1' } },
+      slates: {
+        cfp_r1: {
+          poolId: 'million', name: 'Round 1 — CFP First Round', league: 'college-football',
+          allotment: 1000000, minBet: 100000, linesLocked: false, order: 1,
+          games: {
+            g401874295: game('401874295', 'Indiana', 'IU', 'BYU', 'BYU', '2026-12-19T01:00:00.000Z'),
+            g401874296: game('401874296', 'Iowa', 'IOWA', 'Tennessee', 'TENN', '2026-12-19T17:00:00.000Z'),
+            g401874297: game('401874297', 'Boise St', 'BOIS', 'Texas', 'TEX', '2026-12-19T20:30:00.000Z'),
+            g401874298: game('401874298', 'Texas Tech', 'TTU', 'Miami', 'MIA', '2026-12-20T00:30:00.000Z')
+          }
+        }
+      },
+      bets: {}
+    };
+  }
+
+  /* ---- Adapter: this phone's storage. --------------------------------------
+     A Firebase adapter needs the same three functions:
+       load()              -> Promise of the whole tree (or null if empty)
+       write(path, value)  -> save one value (null = delete)   e.g. set(ref(db, path), value)
+       listen(callback)    -> call back with the whole tree whenever someone
+                              else changes it                    e.g. onValue(ref(db), ...)
+  */
+  var LocalAdapter = {
+    load: function () {
+      var raw = localStorage.getItem(KEY);
+      return Promise.resolve(raw ? JSON.parse(raw) : null);
+    },
+    write: function (path, value, whole) {
+      localStorage.setItem(KEY, JSON.stringify(whole));
+    },
+    listen: function (cb) {
+      // Fires when another browser tab on this same device saves.
+      window.addEventListener('storage', function (e) {
+        if (e.key === KEY && e.newValue) cb(JSON.parse(e.newValue));
+      });
+    }
+  };
+
+  var adapter = LocalAdapter;
+  var listeners = [];
+
+  function notify() { listeners.forEach(function (fn) { fn(); }); }
+
+  var Store = {
+    data: null,
+
+    init: function () {
+      return adapter.load().then(function (d) {
+        if (!d) {
+          d = seed();
+          Object.keys(d).forEach(function (k) { adapter.write(k, d[k], d); });
+        }
+        Store.data = d;
+        adapter.listen(function (fresh) { Store.data = fresh || {}; notify(); });
+      });
+    },
+
+    // Store.set('slates/abc/minBet', 50000). A value of null deletes.
+    set: function (path, value) {
+      var parts = path.split('/'), node = Store.data;
+      for (var i = 0; i < parts.length - 1; i++) {
+        if (node[parts[i]] == null || typeof node[parts[i]] !== 'object') node[parts[i]] = {};
+        node = node[parts[i]];
+      }
+      var last = parts[parts.length - 1];
+      if (value === null || value === undefined) delete node[last];
+      else node[last] = value;
+      adapter.write(path, value === undefined ? null : value, Store.data);
+      notify();
+    },
+
+    remove: function (path) { Store.set(path, null); },
+
+    onChange: function (fn) { listeners.push(fn); },
+
+    newId: function () {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    }
+  };
+
+  window.Store = Store;
+})();

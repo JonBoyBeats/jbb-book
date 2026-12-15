@@ -1,1 +1,81 @@
-# jbb-book
+# JBB Book
+
+A web app for the pools Jon runs with his buddies. One app, one tab per pool.
+The first pool is **$1 Million Picks** (football playoffs).
+
+Lives at: **https://jonboybeats.github.io/jbb-book/** (once GitHub Pages is turned on, see below).
+
+## Where things stand
+
+- Works today: login, making picks (straight bets and 2 or 3 leg parlays), live scores from ESPN,
+  live grading, standings, rooting guide, and the admin page.
+- **Not yet shared between phones.** Right now each phone or computer keeps its own copy of the
+  data. Lines Jon enters on his computer do not reach anyone's phone, and nobody sees anybody
+  else's bets. That changes when the shared database (Firebase) is connected. Until then the app
+  is for looking around and testing on one device.
+
+## Turning on GitHub Pages (one time, about a minute)
+
+1. The app's files need to be on the `main` branch of this repo. (Merge the branch they were
+   built on into `main`.)
+2. On github.com open the **jbb-book** repo and click **Settings** (top right of the repo).
+3. In the left menu click **Pages**.
+4. Under "Build and deployment", set **Source** to **Deploy from a branch**.
+5. Set **Branch** to **main** and the folder to **/ (root)**, then click **Save**.
+6. Wait a minute or two, refresh the page, and GitHub shows the address:
+   `https://jonboybeats.github.io/jbb-book/`
+
+After that, any change that lands on `main` goes live by itself within a minute or two.
+
+## Putting it on an iPhone home screen
+
+Open the address in **Safari**, tap the **Share** button (square with an arrow), then
+**Add to Home Screen**. It then opens full screen like a regular app.
+
+## Passwords
+
+- Pool password (everyone): `jbb2026`
+- Admin password (Jon): `commish`
+
+Change both on the Admin page. These starting passwords are visible to anyone who reads this
+repo, so treat them as a "keep honest people honest" lock, not real security.
+
+## Admin page
+
+Go to `https://jonboybeats.github.io/jbb-book/#admin` (or tap **Admin** on the login screen).
+It is laid out for a computer. From there Jon can:
+
+- add, rename and remove players
+- change the two passwords
+- add pools and slates, and choose which slate players see
+- set each slate's starting money ($1M or $2M) and minimum bet
+- add games (search ESPN by date, or type one in by hand)
+- type in the spread and total for each game, then **Lock all lines**
+- confirm the payout when a parlay leg pushes
+- see and delete any bet
+
+Round 1 (the four College Football Playoff first-round games, Dec 18 and 19) is already loaded,
+with the lines left empty for Jon.
+
+## The rules the app follows
+
+- Everyone starts each slate fresh with the slate's amount. Nothing rolls over. Money not bet
+  still counts in the standings.
+- Straight bet on a spread or total: even money ($200K returns $400K).
+- Parlays: 2 legs pays 3 to 1 ($100K returns $400K), 3 legs pays 6 to 1 ($100K returns $700K).
+- A push returns the stake. If a parlay leg pushes, that leg drops out and the parlay pays as the
+  smaller bet (3 legs becomes 2 legs, 2 legs becomes a straight bet). It is flagged on the Admin
+  page for Jon to confirm or change.
+- Players can bet before lines are locked, with a clear warning. Bets always grade at the lines
+  as they stand when Jon locks them, not the number showing when the bet was made.
+- A game's bets lock at its kickoff. A bet can be cancelled until one of its games kicks off.
+
+## For whoever works on the code
+
+Plain HTML, CSS and JavaScript. No build step, nothing to install.
+
+- `js/logic.js` – the rules (grading, payouts, standings, rooting guide). Test: `node tests/logic.test.js`
+- `js/store.js` – where data is kept. Everything goes through `Store.set(path, value)`. To move to
+  Firebase, replace the small `LocalAdapter` in this file; nothing else changes.
+- `js/espn.js` – scores from ESPN's scoreboard
+- `js/app.js` – the screens
