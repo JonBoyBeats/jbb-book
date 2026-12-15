@@ -151,13 +151,14 @@
     } else if (slate) h += '<div class="slatebar"><span class="slatename">' + esc(slate.name) + '</span></div>';
 
     h += '<main>';
-    if (!slate) h += '<p class="muted pad">Nothing on the board yet. Jon is setting it up.</p>';
+    if (ui.tab === 'history') h += historyView(pid);
+    else if (!slate) h += '<p class="muted pad">Nothing on the board yet. Jon is setting it up.</p>';
     else if (ui.tab === 'live') h += liveView(sid, slate);
     else if (ui.tab === 'root') h += rootView(sid, slate);
     else h += picksView(sid, slate);
     h += SPONSOR + '</main>';
 
-    h += '<nav class="tabs">' + [['picks', 'Picks'], ['live', 'Live'], ['root', 'Rooting']].map(function (t) {
+    h += '<nav class="tabs">' + [['picks', 'Picks'], ['live', 'Live'], ['root', 'Rooting']].concat((window.JBB_HISTORY || {})[pid] ? [['history', 'History']] : []).map(function (t) {
       return '<button class="' + (ui.tab === t[0] ? 'on' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
     }).join('') + '</nav>';
     return h;
@@ -361,6 +362,33 @@
         (shown && none.length ? '<div class="none muted">No action: ' + esc(none.join(', ')) + '</div>' : '') + '</div>';
     }).join('');
     return h;
+  }
+
+  /* ---------- History (past seasons, from js/history.js) ---------- */
+  function historyView(pid) {
+    var hist = (window.JBB_HISTORY || {})[pid];
+    if (!hist) return '<p class="muted pad">No past seasons for this pool yet.</p>';
+    var sum = function (list) { return list.reduce(function (t, v) { return t + (v || 0); }, 0); };
+    var rows = hist.players.map(function (r) { return { name: r[0], seasons: r.slice(1), total: sum(r.slice(1)) }; })
+      .sort(function (a, b) { return b.total - a.total; });
+    var book = hist.seasons.map(function (x, i) { return -sum(rows.map(function (r) { return r.seasons[i]; })); });
+    var maxSeason = Math.max.apply(null, rows.map(function (r) { return Math.max.apply(null, r.seasons.map(Math.abs)); }));
+    var maxTotal = Math.max.apply(null, rows.map(function (r) { return Math.abs(r.total); }));
+    // Greener for bigger wins, redder for bigger losses, like the spreadsheet.
+    function cell(v, max, cls) {
+      if (v == null) return '<td class="' + (cls || '') + '"></td>';
+      var a = (0.12 + 0.6 * Math.min(1, Math.abs(v) / max)).toFixed(2);
+      return '<td class="' + (cls || '') + '" style="background-image:linear-gradient(rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '),rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '))">' + money(v) + '</td>';
+    }
+    var h = '<h2>All-time standings</h2><p class="hint">Net winnings by season. Swipe sideways for older years.</p><div class="hist"><table><thead><tr><th class="stick">Player</th><th>All-time</th>' +
+      hist.seasons.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    h += rows.map(function (r, i) {
+      return '<tr><td class="stick"><span class="muted">' + (i + 1) + '</span> ' + esc(r.name) + '</td>' + cell(r.total, maxTotal, 'all') +
+        r.seasons.map(function (v) { return cell(v, maxSeason); }).join('') + '</tr>';
+    }).join('');
+    h += '<tr class="book"><td class="stick">Sportsbook</td>' + cell(sum(book), Math.abs(sum(book)) || 1, 'all') +
+      book.map(function (v) { return cell(v, Math.max.apply(null, book.map(Math.abs))); }).join('') + '</tr>';
+    return h + '</tbody></table></div>';
   }
 
   /* ---------- Admin ---------- */
