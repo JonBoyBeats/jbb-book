@@ -69,23 +69,36 @@
   function playerName(id) { return ((D().players || {})[id] || {}).name || '(removed)'; }
 
   /* ---------- rendering ---------- */
-  var renderQueued = false;
-  // Redraw after the current click/typing finishes, keeping the cursor where it was.
-  function scheduleRender() {
+  var renderQueued = false, keepTyping = true;
+  /* Redraw after the current click/typing finishes, keeping the cursor where it was.
+     background = true means the redraw was NOT caused by this person tapping something
+     (new scores arrived, or someone else changed the shared data), so anything they are
+     halfway through typing must survive it. */
+  function scheduleRender(background) {
+    if (background !== true) keepTyping = false;
     if (renderQueued) return;
     renderQueued = true;
-    setTimeout(function () { renderQueued = false; render(); }, 0);
+    setTimeout(function () { var keep = keepTyping; renderQueued = false; keepTyping = true; render(keep); }, 0);
   }
 
-  function render() {
-    var a = document.activeElement, focusId = a && a.id, pos = null;
+  function render(keep) {
+    var a = document.activeElement, focusId = a && a.id, pos = null, typed = {};
     try { pos = a && a.selectionStart; } catch (e) { /* not a text box */ }
+    if (keep) {
+      Array.prototype.forEach.call(app.querySelectorAll('input[id], select[id]'), function (el) {
+        if (el.type === 'checkbox' || el.type === 'radio') return;
+        if (el.dataset.set && el !== a) return; // saved fields show what is saved, unless being typed in right now
+        var changed = el.tagName === 'SELECT' ? el.selectedIndex >= 0 && !el.options[el.selectedIndex].defaultSelected : el.value !== el.defaultValue;
+        if (changed) typed[el.id] = el.value;
+      });
+    }
     var html;
     if (ui.tab === 'admin') html = session.admin ? adminView() : adminLogin();
     else if (!me()) html = loginView();
     else html = playerShell();
     app.innerHTML = html;
     document.body.classList.toggle('wide', ui.tab === 'admin' && !!session.admin);
+    Object.keys(typed).forEach(function (id) { var el = document.getElementById(id); if (el) el.value = typed[id]; });
     if (focusId) {
       var el = document.getElementById(focusId);
       if (el) { el.focus(); try { if (pos != null) el.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } }
@@ -612,8 +625,8 @@
       ESPN.fetchRange(slate.league, new Date(from + 'T12:00:00'), new Date(to + 'T12:00:00')).then(function (evs) {
         evs.sort(function (a, b) { return Date.parse(a.kickoff) - Date.parse(b.kickoff); });
         ui.espn = { from: from, to: to, events: evs, msg: evs.length ? '' : 'ESPN lists no games in those dates.' };
-        scheduleRender();
-      }).catch(function (e) { ui.espn = { from: from, to: to, msg: 'Could not reach ESPN (' + e.message + '). Try again, or add the game by hand.' }; scheduleRender(); });
+        scheduleRender(true);
+      }).catch(function (e) { ui.espn = { from: from, to: to, msg: 'Could not reach ESPN (' + e.message + '). Try again, or add the game by hand.' }; scheduleRender(true); });
     },
     espnAdd: function (el) {
       var e = ui.espn.events[+el.dataset.i], sid = curSlateId();
@@ -705,8 +718,8 @@
       localStorage.setItem(SCORES_KEY, JSON.stringify(live));
       // Don't redraw the admin page under Jon while he is typing in it.
       if (ui.tab === 'admin' && /INPUT|SELECT/.test((document.activeElement || {}).tagName)) return;
-      scheduleRender();
-    }).catch(function (e) { liveErr = e.message; scheduleRender(); });
+      scheduleRender(true);
+    }).catch(function (e) { liveErr = e.message; scheduleRender(true); });
   }
 
   // Every 30 seconds while the app is on screen and a game is under way (or about to be).
@@ -718,11 +731,11 @@
       return g.espnId && g.kickoff && L.score(g, live).state !== 'post' && Date.parse(g.kickoff) - 15 * 60000 <= now;
     });
     if (needed) refreshScores();
-    else if (ui.tab !== 'admin') scheduleRender(); // still redraw so kickoff locks show up on time
+    else if (ui.tab !== 'admin') scheduleRender(true); // still redraw so kickoff locks show up on time
   }
 
   Store.init().then(function () {
-    Store.onChange(scheduleRender);
+    Store.onChange(function () { scheduleRender(true); });
     render();
     refreshScores();
     setInterval(tick, 30000);
