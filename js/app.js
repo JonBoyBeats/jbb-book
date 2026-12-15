@@ -396,7 +396,7 @@
       hist.seasons.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
     h += rows.map(function (r, i) {
       var t = titles[r.name];
-      return '<tr><td class="stick"><span class="muted">' + (i + 1) + '</span> ' + esc(r.name) + (t ? ' <span class="titles">🏆' + (t > 1 ? 'x' + t : '') + '</span>' : '') + '</td>' + cell(r.total, maxTotal, 'all') +
+      return '<tr><td class="stick"><span class="muted">' + (i + 1) + '</span> ' + esc(r.name) + (t ? ' <span class="titles">🏆x' + t + '</span>' : '') + '</td>' + cell(r.total, maxTotal, 'all') +
         r.seasons.map(function (v, j) { return cell(v, maxSeason, champ[j] === r.name ? 'champ' : ''); }).join('') + '</tr>';
     }).join('');
     h += '<tr class="book"><td class="stick">Sportsbook</td>' + cell(sum(book), Math.abs(sum(book)) || 1, 'all') +
