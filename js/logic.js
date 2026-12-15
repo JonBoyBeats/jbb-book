@@ -49,7 +49,10 @@
 
   // How one leg stands: r is 'win' | 'loss' | 'push', or null if it can't be called yet.
   // While state is 'in', a spread's r is how it would grade if the score held.
-  function legResult(leg, game, live) {
+  // forced (optional) is a "what if": { 'gameId|market': winningSide } treats that line as settled.
+  function legResult(leg, game, live, forced) {
+    var f = forced && forced[leg.gameId + '|' + leg.market];
+    if (f) return { state: 'post', r: f === leg.side ? 'win' : 'loss' };
     var sc = score(game, live);
     if (sc.state === 'pre' || !hasLine(game, leg.market)) return { state: 'pre', r: null };
     var diff, pick;
@@ -74,11 +77,11 @@
 
      Pushed parlay leg: that leg drops out and the parlay pays as the smaller
      bet (3-leg -> 2-leg, 2-leg -> straight bet, all pushed -> stake back). */
-  function gradeBet(bet, slate, live) {
+  function gradeBet(bet, slate, live, forced) {
     var games = slate.games || {};
     var legs = bet.legs.map(function (l) {
       var g = games[l.gameId];
-      var res = g ? legResult(l, g, live) : { state: 'pre', r: null };
+      var res = g ? legResult(Object.assign({ gameId: l.gameId }, l), g, live, forced) : { state: 'pre', r: null };
       return { gameId: l.gameId, market: l.market, side: l.side, state: res.state, r: res.r };
     });
     var stake = bet.stake;
@@ -121,12 +124,12 @@
   /* Standings for one slate. total = money not bet + what every bet is worth
      right now (settled bets at their real return, live bets as if the score
      held, bets that haven't started at their stake). */
-  function standings(slate, players, bets, live) {
+  function standings(slate, players, bets, live, forced) {
     var rows = players.map(function (p) {
       var row = { playerId: p.id, name: p.name, unbet: slate.allotment, inPlay: 0, total: 0, bets: [] };
       bets.forEach(function (b) {
         if (b.playerId !== p.id) return;
-        var g = gradeBet(b, slate, live);
+        var g = gradeBet(b, slate, live, forced);
         row.unbet -= b.stake;
         if (!g.final) row.inPlay += b.stake;
         row.total += g.value;
@@ -142,8 +145,9 @@
   /* Rooting guide: for each game, who has money on which side.
      Returns { gameId: { spread: {away:[], home:[]}, total: {over:[], under:[]} } }
      where each entry is { playerId, straight, parlay } (dollars). Parlays that
-     are already dead (a leg lost) are left out. */
-  function rooting(slate, bets, live) {
+     are already dead (a leg lost) are left out. showLeg(bet, leg), if given,
+     says whether a leg may be shown (used to hide picks before kickoff). */
+  function rooting(slate, bets, live, showLeg) {
     var out = {};
     Object.keys(slate.games || {}).forEach(function (gid) {
       out[gid] = { spread: { away: [], home: [] }, total: { over: [], under: [] } };
@@ -152,7 +156,7 @@
       var g = gradeBet(b, slate, live);
       if (b.type === 'parlay' && g.status === 'lost') return;
       b.legs.forEach(function (l) {
-        if (!out[l.gameId]) return;
+        if (!out[l.gameId] || (showLeg && !showLeg(b, l))) return;
         var list = out[l.gameId][l.market][l.side];
         var e = list.filter(function (x) { return x.playerId === b.playerId; })[0];
         if (!e) { e = { playerId: b.playerId, straight: 0, parlay: 0 }; list.push(e); }
