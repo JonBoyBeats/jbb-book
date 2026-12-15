@@ -157,3 +157,5 @@ details { margin-top: 10px; } summary { cursor: pointer; color: var(--blue); mar
 .betgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 12px; }
 .dangerzone { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 10px; }
 .arow input[type=text] { flex: 1 1 120px; width: auto; }
+.best { font-size: 13px; margin-top: 6px; }
+.login .hint { margin: 0; text-align: center; }

@@ -32,21 +32,31 @@ After that, any change that lands on `main` goes live by itself within a minute 
 Open the address in **Safari**, tap the **Share** button (square with an arrow), then
 **Add to Home Screen**. It then opens full screen like a regular app.
 
-## Passwords
+## Logging in
 
-- Pool password (everyone): `jbb2026`
+- First time: tap **First time? Create your login**, enter first name, last initial, a 4-digit PIN,
+  and the pool code Jon gives out. The phone remembers you after that.
+- Pool code (to create a login): `jbb2026`
 - Admin password (Jon): `commish`
+- Forgot a PIN: Jon clicks **Reset PIN** next to the name on the Admin page. The next PIN typed for
+  that name becomes the new one.
 
-Change both on the Admin page. These starting passwords are visible to anyone who reads this
-repo, so treat them as a "keep honest people honest" lock, not real security.
+Change the pool code and admin password on the Admin page. The starting values are visible to anyone
+who reads this repo, and PINs are a "keep honest people honest" lock, not real security.
+
+## Who can see what
+
+Other people's picks on a game stay hidden until that game kicks off. After kickoff the live board
+and rooting guide show everyone's money on it. The rooting guide also tells each person which
+result is best for them in the standings, even on games they didn't bet.
 
 ## Admin page
 
 Go to `https://jonboybeats.github.io/jbb-book/#admin` (or tap **Admin** on the login screen).
 It is laid out for a computer. From there Jon can:
 
-- add, rename and remove players
-- change the two passwords
+- fix player names, reset PINs, remove players
+- change the pool code and admin password
 - add pools and slates, and choose which slate players see
 - set each slate's starting money ($1M or $2M) and minimum bet
 - add games (search ESPN by date, or type one in by hand)

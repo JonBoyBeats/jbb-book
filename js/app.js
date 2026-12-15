@@ -42,6 +42,7 @@
   function toast(msg) {
     toastEl.textContent = msg; toastEl.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+    return false; // lets an action say "stop, and leave the screen as it is"
   }
 
   /* ---------- data lookups ---------- */
@@ -92,14 +93,24 @@
   }
 
   function loginView() {
-    var ps = players();
-    return '<div class="login"><img src="icons/icon-192.png" alt="" class="logo"><h1>JBB Book</h1>' +
-      (ps.length ? '<label>Who are you?<select id="loginName" data-ui="loginName"><option value="">Pick your name…</option>' +
+    var ps = players(), h = '<div class="login"><img src="icons/icon-192.png" alt="" class="logo"><h1>JBB Book</h1>';
+    if (ui.loginMode === 'signup' || !ps.length) {
+      h += '<p class="muted">First time here? Set up your login. You only do this once.</p>' +
+        '<label>First name<input id="suFirst" type="text" autocomplete="given-name" autocapitalize="words"></label>' +
+        '<label>Last initial<input id="suLast" type="text" maxlength="1" autocapitalize="characters"></label>' +
+        '<label>Pick a 4-digit PIN<input id="suPin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label>' +
+        '<label>Pool code<input id="suCode" type="text" autocapitalize="none" autocomplete="off" placeholder="Jon gave you this"></label>' +
+        '<button class="btn primary big" data-act="signup">Create my login</button>' +
+        (ps.length ? '<button class="link" data-act="loginMode" data-mode="login">I already have a login</button>' : '');
+    } else {
+      h += '<label>Who are you?<select id="loginName" data-ui="loginName"><option value="">Pick your name…</option>' +
         ps.map(function (p) { return '<option value="' + p.id + '"' + (p.id === ui.loginName ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></label>' +
-        '<label>Pool password<input id="loginPw" type="password" autocomplete="current-password" placeholder="Ask Jon"></label>' +
-        '<button class="btn primary big" data-act="login">Let\'s go</button>'
-        : '<p class="muted">No players yet. Jon needs to add names in Admin.</p>') +
-      '<button class="link" data-act="tab" data-tab="admin">Admin</button></div>';
+        '<label>Your PIN<input id="loginPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password"></label>' +
+        '<button class="btn primary big" data-act="login">Let\'s go</button>' +
+        '<p class="hint">This phone will remember you. Forgot your PIN? Text Jon and he\'ll reset it.</p>' +
+        '<button class="btn big" data-act="loginMode" data-mode="signup">First time? Create your login</button>';
+    }
+    return h + '<button class="link" data-act="tab" data-tab="admin">Admin</button></div>';
   }
 
   function adminLogin() {
@@ -233,6 +244,7 @@
       var g = (slate.games || {})[l.gameId];
       if (!g) return '<div class="leg muted">Game removed</div>';
       if (L.isLocked(g, live, now)) canCancel = false;
+      else if (!opts.admin && bet.playerId !== me()) return '<div class="leg muted"><span class="ico">🔒</span>Hidden until kickoff</div>';
       var cls = l.r ? (l.state === 'post' ? l.r : l.r + ' trending') : '';
       return '<div class="leg ' + cls + '"><span class="ico">' + (l.r ? ICON[l.r] : '•') + '</span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' +
         esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></div>';
@@ -278,8 +290,38 @@
   }
 
   /* ---------- Rooting guide ---------- */
+  function ordinal(n) { return n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
+
+  // "What if this side wins?" Where would I stand, and how far from the best of the rest?
+  function whatIf(slate, bets, g, market, side) {
+    var forced = {}; forced[g.id + '|' + market] = side;
+    var rows = L.standings(slate, players(), bets, live, forced), mine = 0, best = -Infinity, rank = 1;
+    rows.forEach(function (r) { if (r.playerId === me()) mine = r.total; });
+    rows.forEach(function (r) { if (r.playerId !== me()) { best = Math.max(best, r.total); if (r.total > mine) rank++; } });
+    return { side: side, rank: rank, total: mine, gap: mine - best };
+  }
+
+  // One line of advice for me on one line of one game.
+  function rootFor(slate, bets, g, market) {
+    if (!L.hasLine(g, market) || players().length < 2) return '';
+    var sides = market === 'spread' ? ['away', 'home'] : ['over', 'under'];
+    var now = L.legResult({ gameId: g.id, market: market, side: sides[0] }, g, live);
+    if (now.state === 'post' || (market === 'total' && now.r)) return ''; // already decided
+    var a = whatIf(slate, bets, g, market, sides[0]), b = whatIf(slate, bets, g, market, sides[1]);
+    if (a.rank === b.rank && a.gap === b.gap) return '<div class="best muted">' + (market === 'spread' ? 'Spread' : 'Total') + ': makes no difference to you.</div>';
+    var good = a.rank < b.rank || (a.rank === b.rank && a.gap > b.gap) ? a : b, bad = good === a ? b : a;
+    var label = function (x) { return esc(L.legLabel({ market: market, side: x.side }, g)); };
+    if (good.total === bad.total && good.rank === bad.rank) return '<div class="best">👉 Root for <b>' + label(good) + '</b>: your money doesn\'t change, but it\'s the better result for your spot in the standings.</div>';
+    return '<div class="best">👉 Root for <b>' + label(good) + '</b>: puts you ' + ordinal(good.rank) + ' at ' + money(good.total) +
+      '. <span class="muted">' + label(bad) + ' puts you ' + ordinal(bad.rank) + (bad.total !== good.total ? ' at ' + money(bad.total) : '') + '.</span></div>';
+  }
+
   function rootView(sid, slate) {
-    var bets = betsOf(sid), root = L.rooting(slate, bets, live), all = players();
+    var bets = betsOf(sid), all = players(), now = Date.now();
+    // Other people's picks on a game stay hidden until that game kicks off.
+    var root = L.rooting(slate, bets, live, function (b, l) {
+      return b.playerId === me() || L.isLocked(slate.games[l.gameId], live, now);
+    });
     function side(g, market, s) {
       var list = root[g.id][market][s].slice().sort(function (a, b) { return (b.straight + b.parlay) - (a.straight + a.parlay); });
       var sum = list.reduce(function (t, e) { return t + e.straight + e.parlay; }, 0);
@@ -290,15 +332,16 @@
             (e.straight ? money(e.straight) : '') + (e.straight && e.parlay ? ' + ' : '') + (e.parlay ? money(e.parlay) + ' <i>parlay</i>' : '') + '</span></div>';
         }).join('') + '</div>';
     }
-    var h = '<p class="hint">Who needs what, from everyone\'s money. “Parlay” means that money is riding on a parlay leg. Dead parlays are left out.</p>';
+    var h = '<p class="hint">Once a game kicks off you see everyone\'s money on it, and what result is best for <b>you</b> in the standings, even if you didn\'t bet it. “Parlay” means the money is riding on a parlay leg. Dead parlays are left out.</p>';
     h += games(slate).map(function (g) {
-      var r = root[g.id], inGame = {};
+      var r = root[g.id], inGame = {}, shown = L.isLocked(g, live, now);
       [r.spread.away, r.spread.home, r.total.over, r.total.under].forEach(function (list) { list.forEach(function (e) { inGame[e.playerId] = 1; }); });
       var none = all.filter(function (p) { return !inGame[p.id]; }).map(function (p) { return p.name; });
       return '<div class="card root"><div class="g-head"><span><b>' + esc(g.awayName + ' @ ' + g.homeName) + '</b> · ' + when(g.kickoff) + '</span>' + gameTag(g) + '</div>' +
+        (shown ? rootFor(slate, bets, g, 'spread') + rootFor(slate, bets, g, 'total') : '<div class="best muted">🔒 Everyone else\'s picks on this game show at kickoff. Until then you only see your own.</div>') +
         '<div class="sides">' + side(g, 'spread', 'away') + side(g, 'spread', 'home') + '</div>' +
         '<div class="sides">' + side(g, 'total', 'over') + side(g, 'total', 'under') + '</div>' +
-        (none.length ? '<div class="none muted">No action: ' + esc(none.join(', ')) + '</div>' : '') + '</div>';
+        (shown && none.length ? '<div class="none muted">No action: ' + esc(none.join(', ')) + '</div>' : '') + '</div>';
     }).join('');
     return h;
   }
@@ -320,10 +363,13 @@
 
     h += '<div class="agrid">';
     h += '<section class="card"><h2>Players</h2>' + players().map(function (p) {
-      return '<div class="arow">' + field('players/' + p.id + '/name', 'text', p.name) + '<button class="link danger" data-act="delPlayer" data-id="' + p.id + '">Remove</button></div>';
-    }).join('') + '<div class="arow"><input id="newPlayer" type="text" placeholder="New player name"><button class="btn" data-act="addPlayer">Add</button></div></section>';
+      return '<div class="arow">' + field('players/' + p.id + '/name', 'text', p.name) +
+        (p.pin ? '<button class="link" data-act="resetPin" data-id="' + p.id + '">Reset PIN</button>' : '<span class="tag">No PIN yet</span>') +
+        '<button class="link danger" data-act="delPlayer" data-id="' + p.id + '">Remove</button></div>';
+    }).join('') + '<div class="arow"><input id="newPlayer" type="text" placeholder="New player name"><button class="btn" data-act="addPlayer">Add</button></div>' +
+      '<p class="hint">Guys create their own login with the pool code. You can fix the name shown here. “Reset PIN” (or “No PIN yet”) means the next PIN typed for that name becomes the new one.</p></section>';
 
-    h += '<section class="card"><h2>Passwords</h2><label>Pool password (everyone)' + field('settings/poolPassword', 'text', d.settings.poolPassword) + '</label>' +
+    h += '<section class="card"><h2>Codes</h2><label>Pool code (needed once, to create a login)' + field('settings/poolPassword', 'text', d.settings.poolPassword) + '</label>' +
       '<label>Admin password (Jon only)' + field('settings/adminPassword', 'text', d.settings.adminPassword) + '</label></section>';
 
     h += '<section class="card"><h2>Pools</h2>' + pools().map(function (p) {
@@ -414,6 +460,13 @@
   }
 
   /* ---------- actions ---------- */
+  // PINs are stored scrambled, not as typed. This keeps honest people honest; it is not bank-grade.
+  function hashPin(playerId, pin) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(playerId + ':' + pin)).then(function (buf) {
+      return Array.prototype.map.call(new Uint8Array(buf), function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+    });
+  }
+
   function val(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
   function nextOrder(map) { return arr(map).reduce(function (m, x) { return Math.max(m, x.order || 0); }, 0) + 1; }
   function removeBets(test) { arr(D().bets).forEach(function (b) { if (test(b)) Store.remove('bets/' + b.id); }); }
@@ -425,11 +478,31 @@
       window.scrollTo(0, 0);
       if (ui.tab === 'live') refreshScores();
     },
+    loginMode: function (el) { ui.loginMode = el.dataset.mode; },
     login: function () {
-      var id = val('loginName'), pw = val('loginPw');
-      if (!id) return toast('Pick your name.');
-      if (pw.toLowerCase() !== String(D().settings.poolPassword).toLowerCase()) return toast('Wrong password.');
-      session.playerId = id; saveSession();
+      var id = val('loginName'), pin = val('loginPin'), p = (D().players || {})[id];
+      if (!p) return toast('Pick your name.');
+      if (!/^\d{4}$/.test(pin)) return toast('Your PIN is 4 digits.');
+      hashPin(id, pin).then(function (h) {
+        if (p.pin && p.pin !== h) return toast('Wrong PIN.');
+        if (!p.pin) Store.set('players/' + id + '/pin', h); // no PIN yet (new or reset): this one becomes it
+        session.playerId = id; saveSession(); scheduleRender();
+      });
+      return false;
+    },
+    signup: function () {
+      var first = val('suFirst'), last = val('suLast').toUpperCase(), pin = val('suPin');
+      if (!first || !/^[A-Z]$/.test(last)) return toast('Enter your first name and last initial.');
+      if (!/^\d{4}$/.test(pin)) return toast('Pick a PIN of 4 digits.');
+      if (val('suCode').toLowerCase() !== String(D().settings.poolPassword).toLowerCase()) return toast('Wrong pool code. Ask Jon.');
+      var name = first.charAt(0).toUpperCase() + first.slice(1) + ' ' + last;
+      if (players().some(function (p) { return p.name.toLowerCase() === name.toLowerCase(); })) return toast(name + ' already exists. Log in instead, or ask Jon.');
+      var id = Store.newId();
+      hashPin(id, pin).then(function (h) {
+        Store.set('players/' + id, { name: name, order: nextOrder(D().players), pin: h });
+        session.playerId = id; saveSession(); ui.loginMode = null; scheduleRender();
+      });
+      return false;
     },
     logout: function () {
       if (confirm('Log out ' + playerName(me()) + '?')) { delete session.playerId; saveSession(); ui.slip = []; }
@@ -482,6 +555,9 @@
     addPlayer: function () {
       var n = val('newPlayer'); if (!n) return;
       Store.set('players/' + Store.newId(), { name: n, order: nextOrder(D().players) });
+    },
+    resetPin: function (el) {
+      if (confirm('Reset the PIN for ' + playerName(el.dataset.id) + '? The next PIN typed for this name becomes the new one.')) Store.remove('players/' + el.dataset.id + '/pin');
     },
     delPlayer: function (el) {
       var id = el.dataset.id;
@@ -584,8 +660,7 @@
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
-    actions[el.dataset.act](el);
-    scheduleRender();
+    if (actions[el.dataset.act](el) !== false) scheduleRender();
   });
 
   document.addEventListener('change', function (e) {
@@ -614,8 +689,8 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
-    var go = { loginPw: 'login', adminPw: 'adminLogin', newPlayer: 'addPlayer', newPool: 'addPool', newSlate: 'addSlate', stake: 'place' }[e.target.id];
-    if (go) { actions[go](e.target); scheduleRender(); }
+    var go = { loginPin: 'login', suCode: 'signup', adminPw: 'adminLogin', newPlayer: 'addPlayer', newPool: 'addPool', newSlate: 'addSlate', stake: 'place' }[e.target.id];
+    if (go && actions[go](e.target) !== false) scheduleRender();
   });
 
   /* ---------- live scores ---------- */
@@ -651,6 +726,7 @@
     render();
     refreshScores();
     setInterval(tick, 30000);
+    window.addEventListener('hashchange', function () { if (location.hash === '#admin') { ui.tab = 'admin'; scheduleRender(); } });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshScores(); });
   });
 })();

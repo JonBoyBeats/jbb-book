@@ -8,7 +8,7 @@
 
    Shape of the tree (maps keyed by id, never arrays, except a bet's legs):
      settings: { poolPassword, adminPassword }
-     players:  { id: { name, order } }
+     players:  { id: { name, order, pin (scrambled) } }
      pools:    { id: { name, type, order, activeSlateId } }
      slates:   { id: { poolId, name, league, allotment, minBet, linesLocked, order,
                        games: { id: { espnId, awayName, awayAbbr, homeName, homeAbbr,
@@ -29,7 +29,7 @@
     }
     return {
       settings: { poolPassword: 'jbb2026', adminPassword: 'commish' },
-      players: { p_jon: { name: 'Jon', order: 1 } },
+      players: {}, // everyone creates their own login
       pools: { million: { name: '$1 Million Picks', type: 'million', order: 1, activeSlateId: 'cfp_r1' } },
       slates: {
         cfp_r1: {
