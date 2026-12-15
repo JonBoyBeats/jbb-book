@@ -374,17 +374,26 @@
     var book = hist.seasons.map(function (x, i) { return -sum(rows.map(function (r) { return r.seasons[i]; })); });
     var maxSeason = Math.max.apply(null, rows.map(function (r) { return Math.max.apply(null, r.seasons.map(Math.abs)); }));
     var maxTotal = Math.max.apply(null, rows.map(function (r) { return Math.abs(r.total); }));
+    // Season winner = biggest net winnings that season.
+    var titles = {};
+    var champ = hist.seasons.map(function (x, i) {
+      var best = rows.reduce(function (b, r) { return r.seasons[i] != null && (!b || r.seasons[i] > b.seasons[i]) ? r : b; }, null);
+      if (best) titles[best.name] = (titles[best.name] || 0) + 1;
+      return best && best.name;
+    });
+    var m1 = function (v) { return (v < 0 ? '-' : '') + '$' + (Math.round(Math.abs(v) / 1e5) / 10).toFixed(1) + 'M'; }; // millions, one decimal
     // Greener for bigger wins, redder for bigger losses, like the spreadsheet.
     function cell(v, max, cls) {
       if (v == null) return '<td class="' + (cls || '') + '"></td>';
       var a = (0.12 + 0.6 * Math.min(1, Math.abs(v) / max)).toFixed(2);
-      return '<td class="' + (cls || '') + '" style="background-image:linear-gradient(rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '),rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '))">' + money(v) + '</td>';
+      return '<td class="' + (cls || '') + '" style="background-image:linear-gradient(rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '),rgba(' + (v >= 0 ? '47,209,122,' : '255,107,107,') + (v === 0 ? 0 : a) + '))">' + m1(v) + '</td>';
     }
-    var h = '<h2>All-time standings</h2><p class="hint">Net winnings by season. Swipe sideways for older years.</p><div class="hist"><table><thead><tr><th class="stick">Player</th><th>All-time</th>' +
+    var h = '<h2>All-time standings</h2><p class="hint">Net winnings by season, in millions. Gold box = won that season. Swipe sideways for older years.</p><div class="hist"><table><thead><tr><th class="stick">Player</th><th>All-time</th>' +
       hist.seasons.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>';
     h += rows.map(function (r, i) {
-      return '<tr><td class="stick"><span class="muted">' + (i + 1) + '</span> ' + esc(r.name) + '</td>' + cell(r.total, maxTotal, 'all') +
-        r.seasons.map(function (v) { return cell(v, maxSeason); }).join('') + '</tr>';
+      var t = titles[r.name];
+      return '<tr><td class="stick"><span class="muted">' + (i + 1) + '</span> ' + esc(r.name) + (t ? ' <span class="titles">🏆' + (t > 1 ? 'x' + t : '') + '</span>' : '') + '</td>' + cell(r.total, maxTotal, 'all') +
+        r.seasons.map(function (v, j) { return cell(v, maxSeason, champ[j] === r.name ? 'champ' : ''); }).join('') + '</tr>';
     }).join('');
     h += '<tr class="book"><td class="stick">Sportsbook</td>' + cell(sum(book), Math.abs(sum(book)) || 1, 'all') +
       book.map(function (v) { return cell(v, Math.max.apply(null, book.map(Math.abs))); }).join('') + '</tr>';
