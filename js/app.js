@@ -105,6 +105,10 @@
     }
   }
 
+  // Just for fun: a little plug for T Bone's Casino, in his colours.
+  var SPONSOR = '<a class="sponsor" href="https://t-bones-casino.tvomsteeg.chatgpt.site/#lobby" target="_blank" rel="noopener">' +
+    '<small>Sponsored by</small>T BONE\'S CASINO</a>';
+
   function loginView() {
     var ps = players(), h = '<div class="login"><img src="icons/icon-192.png" alt="" class="logo"><h1>JBB Book</h1>';
     if (ui.loginMode === 'signup' || !ps.length) {
@@ -123,7 +127,7 @@
         '<p class="hint">This phone will remember you. Forgot your PIN? Text Jon and he\'ll reset it.</p>' +
         '<button class="btn big" data-act="loginMode" data-mode="signup">First time? Create your login</button>';
     }
-    return h + '<button class="link" data-act="tab" data-tab="admin">Admin</button></div>';
+    return h + '<button class="link" data-act="tab" data-tab="admin">Admin</button>' + SPONSOR + '</div>';
   }
 
   function adminLogin() {
@@ -151,7 +155,7 @@
     else if (ui.tab === 'live') h += liveView(sid, slate);
     else if (ui.tab === 'root') h += rootView(sid, slate);
     else h += picksView(sid, slate);
-    h += '</main>';
+    h += SPONSOR + '</main>';
 
     h += '<nav class="tabs">' + [['picks', 'Picks'], ['live', 'Live'], ['root', 'Rooting']].map(function (t) {
       return '<button class="' + (ui.tab === t[0] ? 'on' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
