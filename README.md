@@ -7,12 +7,12 @@ Lives at: **https://jonboybeats.github.io/jbb-book/** (once GitHub Pages is turn
 
 ## Where things stand
 
-- Works today: login, making picks (straight bets and 2 or 3 leg parlays), live scores from ESPN,
+- Working: logins, making picks (straight bets and 2 or 3 leg parlays), live scores from ESPN,
   live grading, standings, rooting guide, and the admin page.
-- **Not yet shared between phones.** Right now each phone or computer keeps its own copy of the
-  data. Lines Jon enters on his computer do not reach anyone's phone, and nobody sees anybody
-  else's bets. That changes when the shared database (Firebase) is connected. Until then the app
-  is for looking around and testing on one device.
+- Everyone shares one database (Firebase Realtime Database, project `jbb-book`). A change on one
+  phone or on Jon's computer shows up on every other device within a second or two.
+- The database rules are open (anyone with the database address can read or write). That is a
+  deliberate "keep it simple" choice for a pool between friends.
 
 ## Turning on GitHub Pages (one time, about a minute)
 
@@ -85,7 +85,8 @@ with the lines left empty for Jon.
 Plain HTML, CSS and JavaScript. No build step, nothing to install.
 
 - `js/logic.js` – the rules (grading, payouts, standings, rooting guide). Test: `node tests/logic.test.js`
-- `js/store.js` – where data is kept. Everything goes through `Store.set(path, value)`. To move to
-  Firebase, replace the small `LocalAdapter` in this file; nothing else changes.
+- `js/store.js` – where data is kept. Everything goes through `Store.set(path, value)`.
+- `js/firebase-config.js` – the shared database connection. Set it to `null` to keep data on one
+  device only (handy for testing without touching the real pool).
 - `js/espn.js` – scores from ESPN's scoreboard
 - `js/app.js` – the screens
