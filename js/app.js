@@ -34,6 +34,7 @@
     if (long) { o.month = 'short'; o.day = 'numeric'; }
     return new Date(iso).toLocaleString([], o);
   }
+  function stamp(ms) { return new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
   function toLocalInput(iso) {
     if (!iso) return '';
     var d = new Date(iso), p = function (n) { return String(n).padStart(2, '0'); };
@@ -212,6 +213,9 @@
     h += '<h2>My bets</h2>';
     h += mine.length ? mine.map(function (b) { return betHtml(b, L.gradeBet(b, slate, live), slate, { cancel: true }); }).join('')
       : '<p class="muted pad">No bets yet.</p>';
+    h += arr(D().audit).filter(function (a) { return a.action === 'delete' && a.playerId === me() && a.slateId === sid && a.before; }).map(function (a) {
+      return '<div class="card bet"><div class="adminmark">✎ Removed by admin · ' + stamp(a.at) + '</div><span class="muted">' + esc(betText(a.before, slate)) + '</span></div>';
+    }).join('');
     if (ui.slip.length) h += slipHtml(slate, bal);
     return h;
   }
@@ -267,9 +271,10 @@
       return '<div class="leg ' + cls + '"><span class="ico">' + (l.r ? ICON[l.r] : '•') + '</span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' +
         esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></div>';
     }).join('');
+    if (bet.adminEdit) h += '<div class="adminmark">✎ ' + (bet.adminEdit.action === 'added' ? 'Added' : 'Edited') + ' by admin · ' + stamp(bet.adminEdit.at) + '</div>';
     if (grade.needsReview) h += '<div class="flag">⚑ A leg pushed, so this pays as a smaller bet (' + money(grade.ret) + '). Waiting on Jon to confirm.</div>';
     if (canCancel) h += '<button class="link danger" data-act="cancelBet" data-id="' + bet.id + '">Cancel this bet</button>';
-    if (opts.admin) h += '<button class="link danger" data-act="adminDelBet" data-id="' + bet.id + '">Delete</button>';
+    if (opts.admin) h += '<button class="link" data-act="betFormEdit" data-id="' + bet.id + '">Edit</button> <button class="link danger" data-act="adminDelBet" data-id="' + bet.id + '">Delete</button>';
     return h + '</div>';
   }
 
@@ -447,6 +452,39 @@
     return h + '</main>';
   }
 
+  // "Straight $200K: BYU -1.5" — one line describing a bet.
+  function betText(b, slate) {
+    return (b.type === 'parlay' ? b.legs.length + '-leg parlay ' : 'Straight ') + money(b.stake) + ': ' + b.legs.map(function (l) {
+      var g = (slate.games || {})[l.gameId];
+      return g ? L.legLabel(l, g) + (l.market === 'total' ? ' ' + g.awayAbbr + '@' + g.homeAbbr : '') : 'removed game';
+    }).join(' + ');
+  }
+
+  // Jon adds or fixes a bet for a player. Allowed after kickoff, with a warning; always logged.
+  function adminBetForm(sid, slate) {
+    var f = ui.betForm, gs = games(slate), now = Date.now();
+    if (!f) return '<div class="arow"><button class="btn primary" data-act="betFormNew">Add a bet for a player</button></div>';
+    var left = D().players[f.playerId] ? L.balance(slate, f.playerId, betsOf(sid).filter(function (b) { return b.id !== f.id; })) : null;
+    var late = f.legs.map(function (l) { return slate.games[l.g]; }).filter(function (g) { return g && L.isLocked(g, live, now); });
+    var h = '<div class="card betform" id="betForm"><h2>' + (f.id ? 'Edit bet for ' + esc(playerName(f.playerId)) : 'Add a bet for a player') + '</h2><div class="formrow">' +
+      '<label>Player<select id="bfPlayer" data-bf="playerId"' + (f.id ? ' disabled' : '') + '><option value="">Pick a player…</option>' + players().map(function (pl) {
+        return '<option value="' + pl.id + '"' + (f.playerId === pl.id ? ' selected' : '') + '>' + esc(pl.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Bet amount (in $ thousands)<input id="bfStake" type="text" inputmode="numeric" data-bf="stake" value="' + esc(f.stake) + '"></label></div>' +
+      (left != null ? '<p class="hint">' + esc(playerName(f.playerId)) + ' has ' + money(left) + ' to bet' + (f.id ? ' (not counting this bet)' : '') + '. Minimum bet ' + money(slate.minBet) + '.</p>' : '');
+    h += f.legs.map(function (l, i) {
+      var g = slate.games[l.g];
+      return '<div class="formrow"><label>' + (i === 0 ? 'Pick' : 'Parlay leg ' + (i + 1) + ' (optional)') + '<select id="bfG' + i + '" data-bf="g' + i + '"><option value="">' + (i === 0 ? 'Choose a game…' : 'None') + '</option>' +
+        gs.map(function (x) { return '<option value="' + x.id + '"' + (l.g === x.id ? ' selected' : '') + '>' + esc(x.awayName + ' @ ' + x.homeName) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Side<select id="bfP' + i + '" data-bf="p' + i + '"' + (g ? '' : ' disabled') + '><option value="">Choose…</option>' +
+        (g ? [['spread', 'away'], ['spread', 'home'], ['total', 'over'], ['total', 'under']].map(function (o) {
+          var v = o[0] + '|' + o[1];
+          return '<option value="' + v + '"' + (l.p === v ? ' selected' : '') + (L.hasLine(g, o[0]) ? '' : ' disabled') + '>' + esc(L.legLabel({ market: o[0], side: o[1] }, g)) + '</option>';
+        }).join('') : '') + '</select></label></div>';
+    }).join('');
+    if (late.length) h += '<div class="banner warn"><b>⚠️ ' + esc(late.map(function (g) { return g.awayAbbr + ' @ ' + g.homeAbbr; }).join(', ')) + ' already kicked off.</b> You can still save this. It will be marked “by admin” on the bet and recorded in the change log.</div>';
+    return h + '<div class="arow"><span><button class="btn primary" data-act="betFormSave">' + (f.id ? 'Save changes' : 'Add bet') + '</button> <button class="btn" data-act="betFormCancel">Cancel</button></span></div></div>';
+  }
+
   function slateEditor(sid, slate) {
     var p = 'slates/' + sid + '/', locked = !!slate.linesLocked, dis = locked ? 'disabled' : '';
     var gs = games(slate), bets = betsOf(sid);
@@ -510,8 +548,17 @@
         '<button class="btn" data-act="overrideReview" data-id="' + x.bet.id + '">Set a different payout</button></div></div>';
     }).join('') : '<p class="muted">None. If a parlay leg pushes, it shows up here: the app drops that leg and pays the smaller bet, and you confirm or change it.</p>';
 
-    h += '<h3>All bets on this slate (' + bets.length + ')</h3>';
-    h += '<div class="betgrid">' + graded.map(function (x) { return betHtml(x.bet, x.grade, slate, { who: true, admin: true }); }).join('') + '</div>';
+    h += '<h3>All bets on this slate (' + bets.length + ')</h3>' + adminBetForm(sid, slate);
+    h += '<div class="arow"><label class="inline">Show <select id="betFilter" data-ui="betFilter"><option value="">everyone</option>' + players().map(function (pl) {
+      return '<option value="' + pl.id + '"' + (ui.betFilter === pl.id ? ' selected' : '') + '>' + esc(pl.name) + '</option>'; }).join('') + '</select></label></div>';
+    h += '<div class="betgrid">' + graded.filter(function (x) { return !ui.betFilter || x.bet.playerId === ui.betFilter; })
+      .map(function (x) { return betHtml(x.bet, x.grade, slate, { who: true, admin: true }); }).join('') + '</div>';
+    var log = arr(D().audit).filter(function (a) { return a.slateId === sid; }).sort(function (a, b) { return b.at - a.at; });
+    h += '<details><summary>Admin change log (' + log.length + ')</summary>' + (log.map(function (a) {
+      return '<div class="logrow"><b>' + stamp(a.at) + '</b> · ' + esc(a.playerName || playerName(a.playerId)) + ' · ' +
+        (a.action === 'create' ? 'added ' + esc(betText(a.after, slate)) : a.action === 'delete' ? 'deleted ' + esc(betText(a.before, slate))
+          : 'changed ' + esc(betText(a.before, slate)) + ' → ' + esc(betText(a.after, slate))) + '</div>';
+    }).join('') || '<p class="muted">Nothing yet. Every bet you add, change or delete for a player is recorded here.</p>') + '</details>';
     h += '<div class="arow dangerzone"><button class="link danger" data-act="clearBets">Delete ALL bets on this slate</button>' +
       '<button class="link danger" data-act="delSlate">Delete this slate</button></div></section>';
     return h;
@@ -527,7 +574,18 @@
 
   function val(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
   function nextOrder(map) { return arr(map).reduce(function (m, x) { return Math.max(m, x.order || 0); }, 0) + 1; }
-  function removeBets(test) { arr(D().bets).forEach(function (b) { if (test(b)) Store.remove('bets/' + b.id); }); }
+  // Every admin add / change / delete of a bet is written to the change log.
+  function logAdmin(action, betId, before, after) {
+    var b = after || before;
+    Store.set('audit/' + Store.newId(), { at: Date.now(), by: 'admin', action: action, betId: betId, playerId: b.playerId, playerName: playerName(b.playerId), slateId: b.slateId, before: before || null, after: after || null });
+  }
+  function adminRemoveBet(id) {
+    var b = (D().bets || {})[id]; if (!b) return;
+    logAdmin('delete', id, JSON.parse(JSON.stringify(b)), null);
+    Store.remove('bets/' + id);
+  }
+  function removeBets(test) { arr(D().bets).forEach(function (b) { if (test(b)) adminRemoveBet(b.id); }); }
+  function blankBetForm() { return { id: null, playerId: ui.betFilter || '', stake: '', legs: [{ g: '', p: '' }, { g: '', p: '' }, { g: '', p: '' }] }; }
 
   var actions = {
     tab: function (el) {
@@ -660,7 +718,7 @@
       var gid = el.dataset.id, sid = curSlateId();
       var hit = betsOf(sid).filter(function (b) { return b.legs.some(function (l) { return l.gameId === gid; }); });
       if (!confirm('Remove this game?' + (hit.length ? ' ' + hit.length + ' bet(s) that include it will be deleted and the money returned.' : ''))) return;
-      hit.forEach(function (b) { Store.remove('bets/' + b.id); });
+      hit.forEach(function (b) { adminRemoveBet(b.id); });
       Store.remove('slates/' + sid + '/games/' + gid);
     },
     espnFind: function () {
@@ -699,7 +757,33 @@
     },
     adminDelBet: function (el) {
       var b = D().bets[el.dataset.id];
-      if (confirm('Delete this bet by ' + playerName(b.playerId) + '? Their ' + money(b.stake) + ' goes back to their balance.')) Store.remove('bets/' + el.dataset.id);
+      if (confirm('Delete this bet by ' + playerName(b.playerId) + '? Their ' + money(b.stake) + ' goes back to their balance.')) adminRemoveBet(el.dataset.id);
+    },
+    betFormNew: function () { ui.betForm = blankBetForm(); },
+    betFormCancel: function () { ui.betForm = null; },
+    betFormEdit: function (el) {
+      var b = D().bets[el.dataset.id], f = blankBetForm();
+      f.id = el.dataset.id; f.playerId = b.playerId; f.stake = String(b.stake / 1000);
+      b.legs.forEach(function (l, i) { f.legs[i] = { g: l.gameId, p: l.market + '|' + l.side }; });
+      ui.betForm = f;
+      setTimeout(function () { var el2 = document.getElementById('betForm'); if (el2) el2.scrollIntoView({ block: 'center' }); }, 50);
+    },
+    betFormSave: function () {
+      var f = ui.betForm, sid = curSlateId(), slate = D().slates[sid];
+      f.stake = val('bfStake');
+      if (!(D().players || {})[f.playerId]) return toast('Pick a player.');
+      if (f.legs.some(function (l) { return l.g && !l.p; })) return toast('Choose a side for each game.');
+      var legs = f.legs.filter(function (l) { return l.g && l.p; }).map(function (l) { return { gameId: l.g, market: l.p.split('|')[0], side: l.p.split('|')[1] }; });
+      var stake = Math.round((parseFloat(f.stake) || 0) * 1000);
+      var err = L.validateBet(slate, f.playerId, legs, stake, betsOf(sid).filter(function (b) { return b.id !== f.id; }), live, Date.now(), true);
+      if (err) return toast(err);
+      var before = f.id ? JSON.parse(JSON.stringify(D().bets[f.id])) : null, at = Date.now(), id = f.id || Store.newId();
+      var after = { slateId: sid, playerId: f.playerId, type: legs.length > 1 ? 'parlay' : 'straight', stake: stake, legs: legs,
+        placedAt: before ? before.placedAt : at, adminEdit: { at: at, action: before ? 'edited' : 'added' } };
+      Store.set('bets/' + id, after);
+      logAdmin(before ? 'edit' : 'create', id, before, after);
+      ui.betForm = null;
+      toast(before ? 'Bet changed and logged.' : 'Bet added and logged.');
     },
     clearBets: function () {
       var sid = curSlateId();
@@ -723,6 +807,11 @@
 
   document.addEventListener('change', function (e) {
     var el = e.target;
+    if (el.dataset.bf && ui.betForm) { // the admin's add / edit bet form
+      var k = el.dataset.bf, leg = /^[gp]\d$/.test(k) && ui.betForm.legs[+k[1]];
+      if (leg) { leg[k[0]] = el.value; if (k[0] === 'g') leg.p = ''; } else ui.betForm[k] = el.value;
+      return scheduleRender();
+    }
     if (el.dataset.ui) { ui[el.dataset.ui] = el.value; ui.slip = []; ui.espn = null; return scheduleRender(); }
     var path = el.dataset.set;
     if (!path) return;

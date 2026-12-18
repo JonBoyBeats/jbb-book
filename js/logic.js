@@ -167,7 +167,8 @@
   }
 
   // Returns an error message, or null if the bet is allowed.
-  function validateBet(slate, playerId, legs, stake, bets, live, now) {
+  // skipLock: the admin may fix a bet after kickoff.
+  function validateBet(slate, playerId, legs, stake, bets, live, now, skipLock) {
     var games = slate.games || {};
     if (!legs.length) return 'Pick something first.';
     if (legs.length > 3) return 'Parlays are 2 or 3 legs max.';
@@ -176,7 +177,7 @@
       var l = legs[i], g = games[l.gameId];
       if (!g) return 'That game is no longer on the board.';
       if (!hasLine(g, l.market)) return 'No line posted yet for ' + g.awayAbbr + ' @ ' + g.homeAbbr + '.';
-      if (isLocked(g, live, now)) return g.awayAbbr + ' @ ' + g.homeAbbr + ' has kicked off — bets are locked.';
+      if (!skipLock && isLocked(g, live, now)) return g.awayAbbr + ' @ ' + g.homeAbbr + ' has kicked off — bets are locked.';
       var k = l.gameId + '|' + l.market;
       if (seen[k]) return 'You can\'t take both sides of the same line in one bet.';
       seen[k] = true;

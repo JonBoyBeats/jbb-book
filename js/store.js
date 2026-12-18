@@ -15,7 +15,10 @@
                                       kickoff, spread (home team's line), total,
                                       manual: { on, away, home, final } } } } }
      bets:     { id: { slateId, playerId, type, stake, legs: [{ gameId, market, side }],
-                       placedAt, review: { confirmed, payout } } }
+                       placedAt, review: { confirmed, payout },
+                       adminEdit: { at, action } (set when Jon added or changed it) } }
+     audit:    { id: { at, by, action (create|edit|delete), betId, playerId, playerName,
+                       slateId, before, after } }   every admin change to a bet
 */
 (function () {
   'use strict';

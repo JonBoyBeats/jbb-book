@@ -131,6 +131,8 @@ assert.strictEqual(v([leg('a', 'spread', 'home'), leg('a', 'total', 'over')], 10
 assert.ok(/kicked off/.test(v([leg('a', 'spread', 'home')], 100 * K, [], Date.parse('2026-12-19T01:00:00Z'))));
 assert.ok(/kicked off/.test(v([leg('a', 'spread', 'home')], 100 * K, [], now, { 1: ev(0, 0, 'in') })));
 assert.strictEqual(v([leg('b', 'spread', 'home')], 100 * K, [], Date.parse('2026-12-19T01:00:00Z')), null); // other games stay open
+assert.strictEqual(L.validateBet(slate, 'p1', [leg('a', 'spread', 'home')], 100 * K, [], { 1: ev(7, 3, 'in') }, now, true), null); // admin may fix a bet after kickoff
+assert.ok(/Minimum/.test(L.validateBet(slate, 'p1', [leg('a', 'spread', 'home')], 50 * K, [], {}, now, true))); // but the other rules still apply
 assert.ok(/max/.test(v([leg('a', 'spread', 'home'), leg('b', 'spread', 'home'), leg('c', 'spread', 'home'), leg('c', 'total', 'over')], 100 * K)));
 const noLine = JSON.parse(JSON.stringify(slate)); noLine.games.a.spread = null;
 assert.ok(/No line/.test(L.validateBet(noLine, 'p1', [leg('a', 'spread', 'home')], 100 * K, [], {}, now)));
