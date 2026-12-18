@@ -62,7 +62,8 @@ It is laid out for a computer. From there Jon can:
 - add games (search ESPN by date, or type one in by hand)
 - type in the spread and total for each game, then **Lock all lines**
 - confirm the payout when a parlay leg pushes
-- see and delete any bet
+- add, change or delete a bet for any player (each change is marked "by admin" on the bet for the
+  player to see and recorded in the change log, with the before and after)
 
 Round 1 (the four College Football Playoff first-round games, Dec 18 and 19) is already loaded,
 with the lines left empty for Jon.
