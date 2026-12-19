@@ -48,7 +48,7 @@ who reads this repo, and PINs are a "keep honest people honest" lock, not real s
 
 Other people's picks stay hidden until the round's first game kicks off. From then on the rooting
 guide shows everyone's money on every game, with the live score, and lists every parlay with its status. On a line you didn't bet, it tells you to
-root against the side holding the most of the other players' money. The Live tab is standings only.
+root against the side holding the most of the other players' money. The Standings tab shows the running standings.
 
 ## Admin page
 

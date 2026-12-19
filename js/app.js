@@ -159,8 +159,8 @@
     else h += picksView(sid, slate);
     h += SPONSOR + '</main>';
 
-    h += '<nav class="tabs">' + [['picks', 'Picks'], ['live', 'Live'], ['root', 'Rooting']].concat((window.JBB_HISTORY || {})[pid] ? [['history', 'History']] : []).map(function (t) {
-      return '<button class="' + (ui.tab === t[0] ? 'on' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    h += '<nav class="tabs">' + [['picks', 'Picks'], ['root', 'Rooting'], ['live', 'Standings']].concat((window.JBB_HISTORY || {})[pid] ? [['history', 'History']] : []).map(function (t) {
+      return '<button class="' + (ui.tab === t[0] ? 'on' : '') + (t[0] === 'history' ? ' minor' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
     }).join('') + '</nav>';
     return h;
   }
