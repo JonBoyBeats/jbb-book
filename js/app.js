@@ -152,15 +152,20 @@
     } else if (slate) h += '<div class="slatebar"><span class="slatename">' + esc(slate.name) + '</span></div>';
 
     h += '<main>';
-    if (ui.tab === 'history') h += historyView(pid);
+    var hasHist = !!(window.JBB_HISTORY || {})[pid];
+    if (ui.tab === 'live' && hasHist) {
+      h += '<div class="seg"><button class="' + (ui.hist ? '' : 'on') + '" data-act="hist" data-v="">This round</button>' +
+        '<button class="' + (ui.hist ? 'on' : '') + '" data-act="hist" data-v="1">History</button></div>';
+    }
+    if (ui.tab === 'live' && hasHist && ui.hist) h += historyView(pid);
     else if (!slate) h += '<p class="muted pad">Nothing on the board yet. Jon is setting it up.</p>';
     else if (ui.tab === 'live') h += liveView(sid, slate);
     else if (ui.tab === 'root') h += rootView(sid, slate);
     else h += picksView(sid, slate);
     h += SPONSOR + '</main>';
 
-    h += '<nav class="tabs">' + [['picks', 'Picks'], ['root', 'Rooting'], ['live', 'Standings']].concat((window.JBB_HISTORY || {})[pid] ? [['history', 'History']] : []).map(function (t) {
-      return '<button class="' + (ui.tab === t[0] ? 'on' : '') + (t[0] === 'history' ? ' minor' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
+    h += '<nav class="tabs">' + [['picks', 'Picks'], ['root', 'Rooting'], ['live', 'Standings']].map(function (t) {
+      return '<button class="' + (ui.tab === t[0] ? 'on' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
     }).join('') + '</nav>';
     return h;
   }
@@ -623,8 +628,9 @@
   function blankBetForm() { return { id: null, playerId: ui.betFilter || '', stake: '', legs: [{ g: '', p: '' }, { g: '', p: '' }, { g: '', p: '' }] }; }
 
   var actions = {
+    hist: function (el) { ui.hist = !!el.dataset.v; },
     tab: function (el) {
-      ui.tab = el.dataset.tab;
+      ui.tab = el.dataset.tab; ui.hist = false;
       history.replaceState(null, '', ui.tab === 'admin' ? '#admin' : location.pathname + location.search);
       window.scrollTo(0, 0);
       if (ui.tab === 'live') refreshScores();
