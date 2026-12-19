@@ -31,6 +31,12 @@
     return !!game.kickoff && now >= Date.parse(game.kickoff);
   }
 
+  // The whole round locks, and everyone's picks show, when its first game kicks off.
+  function slateStarted(slate, live, now) {
+    var games = slate.games || {};
+    return Object.keys(games).some(function (id) { return isLocked(games[id], live, now); });
+  }
+
   function hasLine(game, market) {
     return typeof game[market] === 'number';
   }
@@ -125,7 +131,7 @@
      or at 0 the moment a leg loses. Nothing unsettled is ever counted. */
   function standings(slate, players, bets, live, now) {
     var games = slate.games || {};
-    var started = Object.keys(games).some(function (id) { return isLocked(games[id], live, now); });
+    var started = slateStarted(slate, live, now);
     var rows = players.map(function (p) {
       var row = { playerId: p.id, name: p.name, unbet: slate.allotment, inPlay: 0, total: started ? -slate.allotment : 0, bets: [] };
       bets.forEach(function (b) {
@@ -170,6 +176,7 @@
   // skipLock: the admin may fix a bet after kickoff.
   function validateBet(slate, playerId, legs, stake, bets, live, now, skipLock) {
     var games = slate.games || {};
+    if (!skipLock && slateStarted(slate, live, now)) return 'The first game has kicked off, so bets are locked for this round.';
     if (!legs.length) return 'Pick something first.';
     if (legs.length > 3) return 'Parlays are 2 or 3 legs max.';
     var seen = {};
@@ -177,7 +184,6 @@
       var l = legs[i], g = games[l.gameId];
       if (!g) return 'That game is no longer on the board.';
       if (!hasLine(g, l.market)) return 'No line posted yet for ' + g.awayAbbr + ' @ ' + g.homeAbbr + '.';
-      if (!skipLock && isLocked(g, live, now)) return g.awayAbbr + ' @ ' + g.homeAbbr + ' has kicked off — bets are locked.';
       var k = l.gameId + '|' + l.market;
       if (seen[k]) return 'You can\'t take both sides of the same line in one bet.';
       seen[k] = true;
@@ -189,7 +195,7 @@
   }
 
   var Logic = {
-    RETURN_MULT: RETURN_MULT, fmtLine: fmtLine, score: score, isLocked: isLocked, hasLine: hasLine,
+    RETURN_MULT: RETURN_MULT, fmtLine: fmtLine, score: score, isLocked: isLocked, slateStarted: slateStarted, hasLine: hasLine,
     sideLine: sideLine, legLabel: legLabel, legResult: legResult, gradeBet: gradeBet, maxReturn: maxReturn,
     balance: balance, standings: standings, rooting: rooting, validateBet: validateBet
   };

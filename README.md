@@ -46,8 +46,8 @@ who reads this repo, and PINs are a "keep honest people honest" lock, not real s
 
 ## Who can see what
 
-Other people's picks on a game stay hidden until that game kicks off. After kickoff the rooting
-guide shows everyone's money on it with the live score. On a line you didn't bet, it tells you to
+Other people's picks stay hidden until the round's first game kicks off. From then on the rooting
+guide shows everyone's money on every game, with the live score, and lists every parlay with its status. On a line you didn't bet, it tells you to
 root against the side holding the most of the other players' money. The Live tab is standings only.
 
 ## Admin page
@@ -81,7 +81,7 @@ with the lines left empty for Jon.
   page for Jon to confirm or change.
 - Players can bet before lines are locked, with a clear warning. Bets always grade at the lines
   as they stand when Jon locks them, not the number showing when the bet was made.
-- A game's bets lock at its kickoff. A bet can be cancelled until one of its games kicks off.
+- All bets in a round lock when its first game kicks off. Until then a bet can be edited or removed.
 
 ## For whoever works on the code
 
