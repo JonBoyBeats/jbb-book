@@ -46,9 +46,9 @@ who reads this repo, and PINs are a "keep honest people honest" lock, not real s
 
 ## Who can see what
 
-Other people's picks on a game stay hidden until that game kicks off. After kickoff the live board
-and rooting guide show everyone's money on it. The rooting guide also tells each person which
-result is best for them in the standings, even on games they didn't bet.
+Other people's picks on a game stay hidden until that game kicks off. After kickoff the rooting
+guide shows everyone's money on it with the live score. On a line you didn't bet, it tells you to
+root against the side holding the most of the other players' money. The Live tab is standings only.
 
 ## Admin page
 
@@ -70,8 +70,10 @@ with the lines left empty for Jon.
 
 ## The rules the app follows
 
-- Everyone starts each slate fresh with the slate's amount. Nothing rolls over. Money not bet
-  still counts in the standings.
+- Everyone starts each slate fresh with the slate's amount. Nothing rolls over.
+- Standings: level until the slate's first kickoff. From then on everyone is down the full starting
+  amount, bet or not, and money comes back only as each bet settles (a parlay when its last game
+  ends, or at $0 as soon as a leg loses).
 - Straight bet on a spread or total: even money ($200K returns $400K).
 - Parlays: 2 legs pays 3 to 1 ($100K returns $400K), 3 legs pays 6 to 1 ($100K returns $700K).
 - A push returns the stake. If a parlay leg pushes, that leg drops out and the parlay pays as the

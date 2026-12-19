@@ -49,10 +49,7 @@
 
   // How one leg stands: r is 'win' | 'loss' | 'push', or null if it can't be called yet.
   // While state is 'in', a spread's r is how it would grade if the score held.
-  // forced (optional) is a "what if": { 'gameId|market': winningSide } treats that line as settled.
-  function legResult(leg, game, live, forced) {
-    var f = forced && forced[leg.gameId + '|' + leg.market];
-    if (f) return { state: 'post', r: f === leg.side ? 'win' : 'loss' };
+  function legResult(leg, game, live) {
     var sc = score(game, live);
     if (sc.state === 'pre' || !hasLine(game, leg.market)) return { state: 'pre', r: null };
     var diff, pick;
@@ -77,11 +74,11 @@
 
      Pushed parlay leg: that leg drops out and the parlay pays as the smaller
      bet (3-leg -> 2-leg, 2-leg -> straight bet, all pushed -> stake back). */
-  function gradeBet(bet, slate, live, forced) {
+  function gradeBet(bet, slate, live) {
     var games = slate.games || {};
     var legs = bet.legs.map(function (l) {
       var g = games[l.gameId];
-      var res = g ? legResult(Object.assign({ gameId: l.gameId }, l), g, live, forced) : { state: 'pre', r: null };
+      var res = g ? legResult(l, g, live) : { state: 'pre', r: null };
       return { gameId: l.gameId, market: l.market, side: l.side, state: res.state, r: res.r };
     });
     var stake = bet.stake;
@@ -121,21 +118,24 @@
     return bets.reduce(function (left, b) { return b.playerId === playerId ? left - b.stake : left; }, slate.allotment);
   }
 
-  /* Standings for one slate. total = money not bet + what every bet is worth
-     right now (settled bets at their real return, live bets as if the score
-     held, bets that haven't started at their stake). */
-  function standings(slate, players, bets, live, forced) {
+  /* Standings for one slate, as a running win/loss figure.
+     Before the slate's first kickoff everyone is level at 0. From then on
+     everyone is down their whole starting amount, bet or not, and money is added
+     back only as each bet settles. A parlay settles when its last leg finishes,
+     or at 0 the moment a leg loses. Nothing unsettled is ever counted. */
+  function standings(slate, players, bets, live, now) {
+    var games = slate.games || {};
+    var started = Object.keys(games).some(function (id) { return isLocked(games[id], live, now); });
     var rows = players.map(function (p) {
-      var row = { playerId: p.id, name: p.name, unbet: slate.allotment, inPlay: 0, total: 0, bets: [] };
+      var row = { playerId: p.id, name: p.name, unbet: slate.allotment, inPlay: 0, total: started ? -slate.allotment : 0, bets: [] };
       bets.forEach(function (b) {
         if (b.playerId !== p.id) return;
-        var g = gradeBet(b, slate, live, forced);
+        var g = gradeBet(b, slate, live);
         row.unbet -= b.stake;
         if (!g.final) row.inPlay += b.stake;
-        row.total += g.value;
+        else if (started) row.total += g.ret;
         row.bets.push({ bet: b, grade: g });
       });
-      row.total += row.unbet;
       return row;
     });
     rows.sort(function (a, b) { return b.total - a.total || a.name.localeCompare(b.name); });

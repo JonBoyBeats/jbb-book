@@ -278,65 +278,40 @@
     return h + '</div>';
   }
 
-  /* ---------- Live board ---------- */
+  /* ---------- Live board: standings only ---------- */
   function liveView(sid, slate) {
     var bets = betsOf(sid);
     var h = '<div class="refresh"><span class="muted">' + (liveErr ? 'Scores unavailable: ' + esc(liveErr) : liveAt ? 'Scores updated ' + new Date(liveAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : 'Scores from ESPN') +
       '</span><button class="link" data-act="refresh">Refresh</button></div>';
-    h += games(slate).map(function (g) {
-      var sc = L.score(g, live), started = sc.state !== 'pre', chips = '';
-      if (started && L.hasLine(g, 'spread')) {
-        var hr = L.legResult({ market: 'spread', side: 'home' }, g, live).r;
-        var side = hr === 'loss' ? 'away' : 'home';
-        chips += '<span class="res">' + (hr === 'push' ? 'Spread: push' : esc(L.legLabel({ market: 'spread', side: side }, g)) + (sc.state === 'post' ? ' covered ✓' : ' covering')) + '</span>';
-      } else if (L.hasLine(g, 'spread')) chips += '<span class="res">' + esc(L.legLabel({ market: 'spread', side: 'home' }, g)) + '</span>';
-      if (L.hasLine(g, 'total')) {
-        var pts = sc.away + sc.home, or = L.legResult({ market: 'total', side: 'over' }, g, live).r;
-        chips += '<span class="res">' + (!started ? 'O/U ' + g.total : sc.state === 'post' ? (or === 'push' ? 'Total: push' : (or === 'win' ? 'Over ' : 'Under ') + g.total + ' ✓') : pts + ' pts · O/U ' + g.total) + '</span>';
-      }
-      return '<div class="card score"><div class="g-head"><span>' + (started ? esc(sc.detail) : when(g.kickoff)) + '</span>' + gameTag(g) + '</div>' +
-        '<div class="sc-row"><span class="team">' + esc(g.awayName) + '</span><b>' + (started ? sc.away : '') + '</b></div>' +
-        '<div class="sc-row"><span class="team">' + esc(g.homeName) + '</span><b>' + (started ? sc.home : '') + '</b></div>' +
-        '<div class="res-row">' + chips + '</div></div>';
-    }).join('');
-
-    h += '<h2>Standings</h2><p class="hint">Total = money not bet + what every bet is worth right now (a live spread bet counts as if the score holds; a total counts once it is decided). Tap a name to see bets.</p>';
-    h += L.standings(slate, players(), bets, live).map(function (r, i) {
+    h += '<h2>Standings</h2><p class="hint">Once the first game kicks off everyone is down their full ' + money(slate.allotment) + ', bet or not. Money comes back only as each bet settles; a parlay settles when its last game ends. Tap a name to see bets.</p>';
+    h += L.standings(slate, players(), bets, live, Date.now()).map(function (r, i) {
       var open = ui.open['p:' + r.playerId];
       return '<div class="card stand' + (r.playerId === me() ? ' me' : '') + '"><button class="stand-row" data-act="toggle" data-k="p:' + r.playerId + '">' +
         '<span class="rank">' + (i + 1) + '</span><span class="name">' + esc(r.name) + '<small>' +
-        (r.bets.length ? money(r.unbet) + ' not bet · ' + money(r.inPlay) + ' still in play' : 'No bets yet') + '</small></span>' +
-        '<b class="tot' + (r.total > slate.allotment ? ' up' : r.total < slate.allotment ? ' down' : '') + '">' + money(r.total) + '</b></button>' +
+        (r.bets.length ? money(r.inPlay) + ' still in play' + (r.unbet > 0 ? ' · ' + money(r.unbet) + ' not bet' : '') : 'No bets yet') + '</small></span>' +
+        '<b class="tot' + (r.total > 0 ? ' up' : r.total < 0 ? ' down' : '') + '">' + (r.total > 0 ? '+' : '') + money(r.total) + '</b></button>' +
         (open ? '<div class="stand-bets">' + (r.bets.map(function (x) { return betHtml(x.bet, x.grade, slate); }).join('') || '<p class="muted">No bets.</p>') + '</div>' : '') + '</div>';
     }).join('');
     return h;
   }
 
   /* ---------- Rooting guide ---------- */
-  function ordinal(n) { return n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
-
-  // "What if this side wins?" Where would I stand, and how far from the best of the rest?
-  function whatIf(slate, bets, g, market, side) {
-    var forced = {}; forced[g.id + '|' + market] = side;
-    var rows = L.standings(slate, players(), bets, live, forced), mine = 0, best = -Infinity, rank = 1;
-    rows.forEach(function (r) { if (r.playerId === me()) mine = r.total; });
-    rows.forEach(function (r) { if (r.playerId !== me()) { best = Math.max(best, r.total); if (r.total > mine) rank++; } });
-    return { side: side, rank: rank, total: mine, gap: mine - best };
-  }
-
-  // One line of advice for me on one line of one game.
-  function rootFor(slate, bets, g, market) {
-    if (!L.hasLine(g, market) || players().length < 2) return '';
+  /* One line of advice for me on one line of one game. root is that game's entry
+     from L.rooting. If I have a bet on this line, just say so. If not, root against
+     the side holding the most of the other guys' money (parlay stakes count in full). */
+  function rootFor(root, g, market) {
+    if (!L.hasLine(g, market)) return '';
     var sides = market === 'spread' ? ['away', 'home'] : ['over', 'under'];
-    var now = L.legResult({ gameId: g.id, market: market, side: sides[0] }, g, live);
+    var now = L.legResult({ market: market, side: sides[0] }, g, live);
     if (now.state === 'post' || (market === 'total' && now.r)) return ''; // already decided
-    var a = whatIf(slate, bets, g, market, sides[0]), b = whatIf(slate, bets, g, market, sides[1]);
-    if (a.rank === b.rank && a.gap === b.gap) return '<div class="best muted">' + (market === 'spread' ? 'Spread' : 'Total') + ': makes no difference to you.</div>';
-    var good = a.rank < b.rank || (a.rank === b.rank && a.gap > b.gap) ? a : b, bad = good === a ? b : a;
-    var label = function (x) { return esc(L.legLabel({ market: market, side: x.side }, g)); };
-    if (good.total === bad.total && good.rank === bad.rank) return '<div class="best">👉 Root for <b>' + label(good) + '</b>: your money doesn\'t change, but it\'s the better result for your spot in the standings.</div>';
-    return '<div class="best">👉 Root for <b>' + label(good) + '</b>: puts you ' + ordinal(good.rank) + ' at ' + money(good.total) +
-      '. <span class="muted">' + label(bad) + ' puts you ' + ordinal(bad.rank) + (bad.total !== good.total ? ' at ' + money(bad.total) : '') + '.</span></div>';
+    var label = function (x) { return esc(L.legLabel({ market: market, side: x }, g)); };
+    var mine = sides.filter(function (x) { return root[market][x].some(function (e) { return e.playerId === me(); }); });
+    if (mine.length) return '<div class="best">Your bet: <b>' + mine.map(label).join(' and ') + '</b></div>';
+    var others = sides.map(function (x) { return root[market][x].reduce(function (t, e) { return t + e.straight + e.parlay; }, 0); });
+    if (others[0] === others[1]) return '<div class="best muted">' + (market === 'spread' ? 'Spread' : 'Total') + ': ' + (others[0] ? 'the other guys\' money is even, so it makes no difference to you.' : 'nobody has money on it.') + '</div>';
+    var good = others[0] < others[1] ? 0 : 1, bad = 1 - good;
+    return '<div class="best">👉 Root for <b>' + label(sides[good]) + '</b>: the other guys have ' + money(others[bad]) + ' on ' + label(sides[bad]) +
+      (others[good] ? ' and ' + money(others[good]) + ' on ' + label(sides[good]) : '') + '.</div>';
   }
 
   function rootView(sid, slate) {
@@ -355,13 +330,17 @@
             (e.straight ? money(e.straight) : '') + (e.straight && e.parlay ? ' + ' : '') + (e.parlay ? money(e.parlay) + ' <i>parlay</i>' : '') + '</span></div>';
         }).join('') + '</div>';
     }
-    var h = '<p class="hint">Once a game kicks off you see everyone\'s money on it, and what result is best for <b>you</b> in the standings, even if you didn\'t bet it. “Parlay” means the money is riding on a parlay leg. Dead parlays are left out.</p>';
-    h += games(slate).map(function (g) {
+    var h = '<p class="hint">Once a game kicks off you see everyone\'s money on it. On a line you didn\'t bet, root against wherever the other guys have the most money. “Parlay” means the money is riding on a parlay leg. Dead parlays are left out.</p>';
+    // Games in progress first, then upcoming, then finals.
+    var order = { 'in': 0, pre: 1, post: 2 };
+    h += games(slate).sort(function (a, b) { return order[L.score(a, live).state] - order[L.score(b, live).state]; }).map(function (g) {
       var r = root[g.id], inGame = {}, shown = L.isLocked(g, live, now);
       [r.spread.away, r.spread.home, r.total.over, r.total.under].forEach(function (list) { list.forEach(function (e) { inGame[e.playerId] = 1; }); });
       var none = all.filter(function (p) { return !inGame[p.id]; }).map(function (p) { return p.name; });
-      return '<div class="card root"><div class="g-head"><span><b>' + esc(g.awayName + ' @ ' + g.homeName) + '</b> · ' + when(g.kickoff) + '</span>' + gameTag(g) + '</div>' +
-        (shown ? rootFor(slate, bets, g, 'spread') + rootFor(slate, bets, g, 'total') : '<div class="best muted">🔒 Everyone else\'s picks on this game show at kickoff. Until then you only see your own.</div>') +
+      var sc = L.score(g, live);
+      return '<div class="card root"><div class="g-head"><span><b>' + (sc.state === 'pre' ? esc(g.awayName + ' @ ' + g.homeName) + '</b> · ' + when(g.kickoff)
+        : esc(g.awayAbbr) + ' ' + sc.away + ' – ' + esc(g.homeAbbr) + ' ' + sc.home + '</b>') + '</span>' + gameTag(g) + '</div>' +
+        (shown ? rootFor(r, g, 'spread') + rootFor(r, g, 'total') : '<div class="best muted">🔒 Everyone else\'s picks on this game show at kickoff. Until then you only see your own.</div>') +
         '<div class="sides">' + side(g, 'spread', 'away') + side(g, 'spread', 'home') + '</div>' +
         '<div class="sides">' + side(g, 'total', 'over') + side(g, 'total', 'under') + '</div>' +
         (shown && none.length ? '<div class="none muted">No action: ' + esc(none.join(', ')) + '</div>' : '') + '</div>';

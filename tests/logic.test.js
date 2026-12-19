@@ -97,9 +97,21 @@ const bets = [
   bet('straight', 500 * K, [leg('a', 'spread', 'away')], { playerId: 'p2' })    // lost
 ];
 assert.strictEqual(L.balance(slate, 'p1', bets), 400 * K);
-const st = L.standings(slate, [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }, { id: 'p3', name: 'C' }], bets, live);
+const three = [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }, { id: 'p3', name: 'C' }];
+// before the first kickoff everyone is level
+assert.deepStrictEqual(L.standings(slate, three, bets, {}, Date.parse('2026-12-18T12:00:00Z')).map(r => [r.name, r.total]), [['A', 0], ['B', 0], ['C', 0]]);
+// after it: everyone is down the full $1M, and only settled bets come back (A's open $100K and unbet $400K count for nothing)
+const st = L.standings(slate, three, bets, live, Date.parse('2026-12-19T05:00:00Z'));
 assert.deepStrictEqual(st.map(r => [r.name, r.total, r.unbet, r.inPlay]),
-  [['A', 1100 * K, 400 * K, 100 * K], ['C', 1000 * K, 1000 * K, 0], ['B', 500 * K, 500 * K, 0]]);
+  [['A', -400 * K, 400 * K, 100 * K], ['B', -1000 * K, 500 * K, 0], ['C', -1000 * K, 1000 * K, 0]]);
+// a bet on a game in progress adds nothing until it is final; a parlay pays only when its last leg settles
+const seq = [bet('straight', 500 * K, [leg('a', 'spread', 'home')]), bet('parlay', 500 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home')])];
+const one = [{ id: 'p1', name: 'A' }], late = Date.parse('2026-12-20T05:00:00Z');
+assert.strictEqual(L.standings(slate, one, seq, { 1: ev(0, 30, 'in') }, late)[0].total, -1000 * K);
+assert.strictEqual(L.standings(slate, one, seq, { 1: ev(0, 30, 'post') }, late)[0].total, 0);
+assert.strictEqual(L.standings(slate, one, seq, { 1: ev(0, 30, 'post'), 2: ev(0, 30, 'in') }, late)[0].total, 0);
+assert.strictEqual(L.standings(slate, one, seq, { 1: ev(0, 30, 'post'), 2: ev(0, 30, 'post') }, late)[0].total, 2000 * K);
+assert.strictEqual(L.standings(slate, one, seq, { 1: ev(30, 0, 'post') }, late)[0].total, -1000 * K); // lost leg: parlay is 0 at once
 
 // rooting guide: dead parlays drop out
 const rb = [
@@ -113,12 +125,6 @@ assert.deepStrictEqual(r.c.spread.away, []);
 
 // hidden legs are left out of the rooting guide
 assert.deepStrictEqual(L.rooting(slate, rb, live, (b, l) => l.gameId !== 'c').c.spread.home, []);
-
-// "what if": force one line to a result and see the standings move
-const wb = [bet('straight', 300 * K, [leg('c', 'spread', 'home')]), bet('straight', 500 * K, [leg('c', 'spread', 'away')], { playerId: 'p2' })];
-const two = [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }];
-assert.deepStrictEqual(L.standings(slate, two, wb, {}, { 'c|spread': 'home' }).map(r => [r.name, r.total]), [['A', 1300 * K], ['B', 500 * K]]);
-assert.deepStrictEqual(L.standings(slate, two, wb, {}, { 'c|spread': 'away' }).map(r => [r.name, r.total]), [['B', 1500 * K], ['A', 700 * K]]);
 
 // validation
 const now = Date.parse('2026-12-18T12:00:00Z');
