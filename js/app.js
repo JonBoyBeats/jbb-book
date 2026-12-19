@@ -12,7 +12,7 @@
   var live = readJson(SCORES_KEY) || {};
   var liveAt = 0, liveErr = '';
   // What's on screen right now.
-  var ui = { tab: location.hash === '#admin' ? 'admin' : 'picks', poolId: null, slateId: null, slip: [], stake: '', open: {}, espn: null };
+  var ui = { tab: location.hash === '#admin' ? 'admin' : 'picks', poolId: null, slateId: null, slip: [], stake: '', editId: null, open: {}, espn: null };
 
   /* ---------- small helpers ---------- */
   function readJson(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
@@ -184,39 +184,87 @@
     return ui.slip.some(function (l) { return l.gameId === gid && l.market === market && l.side === side; });
   }
 
-  function pickBtn(g, market, side, locked) {
+  function pickBtn(g, market, side, locked, held) {
     var has = L.hasLine(g, market);
     var label = !has ? '—' : market === 'total' ? (side === 'over' ? 'O ' : 'U ') + g.total : L.fmtLine(L.sideLine({ market: market, side: side }, g));
-    return '<button class="pick' + (inSlip(g.id, market, side) ? ' on' : '') + '"' + (locked || !has ? ' disabled' : '') +
+    return '<button class="pick' + (inSlip(g.id, market, side) ? ' on' : held && held[g.id + '|' + market + '|' + side] ? ' mine' : '') + '"' + (locked || !has ? ' disabled' : '') +
       ' data-act="pick" data-g="' + g.id + '" data-m="' + market + '" data-s="' + side + '">' + label + '</button>';
   }
 
+  // The bet being edited, if it is still there and on this slate.
+  function editing(sid) {
+    var b = ui.editId && (D().bets || {})[ui.editId];
+    return b && b.slateId === sid && b.playerId === me() ? Object.assign({ id: ui.editId }, b) : null;
+  }
+  function betLocked(b, slate, now) {
+    return b.legs.some(function (l) { var g = (slate.games || {})[l.gameId]; return !g || L.isLocked(g, live, now); });
+  }
+  function legsText(legs, slate) {
+    return legs.map(function (l) {
+      var g = (slate.games || {})[l.gameId];
+      if (!g) return '<span class="muted">Game removed</span>';
+      return '<b>' + esc(L.legLabel(l, g)) + '</b>' + (l.market === 'total' ? ' <span class="muted">' + esc(g.awayAbbr + '@' + g.homeAbbr) + '</span>' : '');
+    }).join(' <span class="muted">+</span> ');
+  }
+
+  // One compact row per bet. Open bets get an Edit link until a game in them kicks off.
+  function ticketHtml(bet, grade, slate, now) {
+    var n = bet.legs.length, pill;
+    if (grade.status === 'won') pill = '<span class="pill won">Won +' + money(grade.ret - bet.stake) + '</span>';
+    else if (grade.status === 'lost') pill = '<span class="pill lost">Lost ' + money(bet.stake) + '</span>';
+    else if (grade.status === 'push') pill = '<span class="pill">Push</span>';
+    else if (grade.status === 'live') pill = '<span class="pill ' + (grade.value > bet.stake ? 'won">Winning' : grade.value < bet.stake ? 'lost">Losing' : '">Live') + '</span>';
+    else pill = '';
+    var h = '<div class="tix' + (grade.final ? ' done' : '') + (ui.editId === bet.id ? ' editing' : '') + '"><div class="tix-main"><div>' +
+      (n > 1 ? '<span class="ptag">' + n + '-leg parlay</span> ' : '') + legsText(bet.legs, slate) + '</div>' +
+      '<div class="muted small">' + money(bet.stake) + (grade.final ? '' : ' to win ' + money(L.maxReturn(bet.type, bet.stake, n) - bet.stake)) +
+      (bet.adminEdit ? ' · ✎ ' + (bet.adminEdit.action === 'added' ? 'added' : 'edited') + ' by admin' : '') + '</div>' +
+      (grade.needsReview ? '<div class="flag">⚑ A leg pushed, so this pays as a smaller bet (' + money(grade.ret) + '). Waiting on Jon to confirm.</div>' : '') + '</div>' + pill;
+    if (!grade.final && !betLocked(bet, slate, now)) {
+      h += ui.editId === bet.id ? '<span class="pill">Editing</span>' : '<button class="link" data-act="editBet" data-id="' + bet.id + '">Edit</button>';
+    }
+    return h + '</div>';
+  }
+
   function picksView(sid, slate) {
-    var bets = betsOf(sid), bal = L.balance(slate, me(), bets), now = Date.now();
+    var all = betsOf(sid), ed = editing(sid), now = Date.now();
+    var bal = L.balance(slate, me(), ed ? all.filter(function (b) { return b.id !== ed.id; }) : all);
     var h = lockBanner(slate);
-    h += '<div class="balance"><div><span class="muted">Left to bet</span><b>' + money(bal) + '</b></div>' +
+    h += '<div class="balance"><div><span class="muted">Left to bet</span><b>' + money(L.balance(slate, me(), all)) + '</b></div>' +
       '<div><span class="muted">Started with</span><b>' + money(slate.allotment) + '</b></div>' +
       '<div><span class="muted">Min bet</span><b>' + money(slate.minBet) + '</b></div></div>';
-    var gs = games(slate);
-    if (!gs.length) h += '<p class="muted pad">No games on this slate yet.</p>';
+
+    var mine = all.filter(function (b) { return b.playerId === me(); }).map(function (b) { return { bet: b, grade: L.gradeBet(b, slate, live) }; });
+    var open = mine.filter(function (x) { return !x.grade.final; }), done = mine.filter(function (x) { return x.grade.final; });
+    var held = {};
+    open.forEach(function (x) { x.bet.legs.forEach(function (l) { held[l.gameId + '|' + l.market + '|' + l.side] = 1; }); });
+    var gone = arr(D().audit).filter(function (a) { return a.action === 'delete' && a.playerId === me() && a.slateId === sid && a.before; });
+
+    h += '<h2>My bets</h2>';
+    h += open.length ? '<div class="card tixlist">' + open.map(function (x) { return ticketHtml(x.bet, x.grade, slate, now); }).join('') + '</div>'
+      : '<p class="muted pad">' + (done.length ? 'Nothing still in play.' : 'No bets yet. Tap a line below to start.') + '</p>';
+    if (done.length || gone.length) {
+      h += '<h3 class="sub">Finished</h3><div class="card tixlist">' + done.map(function (x) { return ticketHtml(x.bet, x.grade, slate, now); }).join('') +
+        gone.map(function (a) {
+          return '<div class="tix done"><div class="tix-main"><div class="muted">' + esc(betText(a.before, slate)) + '</div><div class="muted small">✎ Removed by admin · ' + stamp(a.at) + '</div></div></div>';
+        }).join('') + '</div>';
+    }
+
+    // Finished games drop off the board. Their results are in the Finished list above.
+    var gs = games(slate).filter(function (g) { return L.score(g, live).state !== 'post'; });
+    h += '<h2>Games</h2>';
+    if (!gs.length) h += '<p class="muted pad">' + (games(slate).length ? 'Every game on this slate is finished.' : 'No games on this slate yet.') + '</p>';
     h += gs.map(function (g) {
       var locked = L.isLocked(g, live, now);
       return '<div class="card game' + (locked ? ' locked' : '') + '"><div class="g-head"><span>' + when(g.kickoff) + '</span>' + gameTag(g) + '</div>' +
         '<div class="g-grid"><span></span><span class="col">Spread</span><span class="col">Total</span>' +
-        '<span class="team">' + esc(g.awayName) + '</span>' + pickBtn(g, 'spread', 'away', locked) + pickBtn(g, 'total', 'over', locked) +
-        '<span class="team">' + esc(g.homeName) + '</span>' + pickBtn(g, 'spread', 'home', locked) + pickBtn(g, 'total', 'under', locked) +
+        '<span class="team">' + esc(g.awayName) + '</span>' + pickBtn(g, 'spread', 'away', locked, held) + pickBtn(g, 'total', 'over', locked, held) +
+        '<span class="team">' + esc(g.homeName) + '</span>' + pickBtn(g, 'spread', 'home', locked, held) + pickBtn(g, 'total', 'under', locked, held) +
         '</div></div>';
     }).join('');
-    h += '<p class="hint">Tap one line for a straight bet (even money). Tap 2 or 3 for a parlay (2 legs pays 3 to 1, 3 legs pays 6 to 1).</p>';
-
-    var mine = bets.filter(function (b) { return b.playerId === me(); });
-    h += '<h2>My bets</h2>';
-    h += mine.length ? mine.map(function (b) { return betHtml(b, L.gradeBet(b, slate, live), slate, { cancel: true }); }).join('')
-      : '<p class="muted pad">No bets yet.</p>';
-    h += arr(D().audit).filter(function (a) { return a.action === 'delete' && a.playerId === me() && a.slateId === sid && a.before; }).map(function (a) {
-      return '<div class="card bet"><div class="adminmark">✎ Removed by admin · ' + stamp(a.at) + '</div><span class="muted">' + esc(betText(a.before, slate)) + '</span></div>';
-    }).join('');
-    if (ui.slip.length) h += slipHtml(slate, bal);
+    if (gs.length) h += '<p class="hint">Tap one line for a straight bet (even money). Tap 2 or 3 for a parlay (2 legs pays 3 to 1, 3 legs pays 6 to 1).' +
+      (open.length ? ' <span class="minekey">●</span> marks a line you already have.' : '') + '</p>';
+    if (ui.slip.length || ed) h += slipHtml(slate, bal, ed);
     return h;
   }
 
@@ -229,23 +277,24 @@
     return 'Bet ' + money(st) + ' to win ' + money(ret - st) + ' · returns ' + money(ret);
   }
 
-  function slipHtml(slate, bal) {
+  function slipHtml(slate, bal, ed) {
     var n = ui.slip.length;
-    var title = n === 1 ? 'Straight bet · even money' : n + '-leg parlay · pays ' + (n === 2 ? '3' : '6') + ' to 1';
-    var h = '<div class="slip-space"></div><div class="slip"><div class="slip-title">' + title +
-      '<button class="link" data-act="slipClear">Clear</button></div>';
+    var title = !n ? 'Tap a line to put on this bet' : n === 1 ? 'Straight bet · even money' : n + '-leg parlay · pays ' + (n === 2 ? '3' : '6') + ' to 1';
+    var h = '<div class="slip-space"></div><div class="slip' + (ed ? ' editing' : '') + '"><div class="slip-title">' + (ed && n ? 'Editing · ' + (n === 1 ? 'straight bet' : n + '-leg parlay') : title) +
+      '<span>' + (ed ? '<button class="link danger" data-act="cancelBet" data-id="' + ed.id + '">Remove bet</button>' : '') +
+      '<button class="link" data-act="slipClear">' + (ed ? 'Undo' : 'Clear') + '</button></span></div>';
     h += ui.slip.map(function (l, i) {
       var g = slate.games[l.gameId];
       return '<div class="slip-leg"><span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' + esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></span>' +
         '<button class="x" data-act="slipRemove" data-i="' + i + '" aria-label="Remove">×</button></div>';
     }).join('');
     h += '<div class="stake"><span class="dollar">$</span><input id="stake" type="text" inputmode="numeric" placeholder="0" value="' + esc(ui.stake) + '"><span class="k">,000</span>' +
-      '<button class="btn primary" data-act="place">Place bet</button></div>';
+      '<button class="btn primary" data-act="place">' + (ed ? 'Save changes' : 'Place bet') + '</button></div>';
     h += '<div class="chips"><button data-act="stake" data-v="min">Min</button><button data-act="stake" data-v="50">+50K</button>' +
       '<button data-act="stake" data-v="100">+100K</button><button data-act="stake" data-v="250">+250K</button>' +
       '<button data-act="stake" data-v="max">All ' + money(bal) + '</button></div>';
-    h += '<div class="slip-ret" id="slipRet">' + slipReturnText() + '</div></div>';
-    return h;
+    h += '<div class="slip-ret" id="slipRet">' + slipReturnText() + '</div>';
+    return h + '</div>';
   }
 
   var ICON = { win: '✓', loss: '✗', push: '↔' };
@@ -261,19 +310,16 @@
     else pill = '<span class="pill">Open</span>';
     var h = '<div class="card bet"><div class="bet-head"><span>' + (opts.who ? '<b>' + esc(playerName(bet.playerId)) + '</b> · ' : '') + kind + ' · ' + money(bet.stake) +
       (grade.final ? '' : ' <span class="muted">to return ' + money(L.maxReturn(bet.type, bet.stake, n)) + '</span>') + '</span>' + pill + '</div>';
-    var canCancel = !!opts.cancel;
     h += grade.legs.map(function (l) {
       var g = (slate.games || {})[l.gameId];
       if (!g) return '<div class="leg muted">Game removed</div>';
-      if (L.isLocked(g, live, now)) canCancel = false;
-      else if (!opts.admin && bet.playerId !== me()) return '<div class="leg muted"><span class="ico">🔒</span>Hidden until kickoff</div>';
+      if (!L.isLocked(g, live, now) && !opts.admin && bet.playerId !== me()) return '<div class="leg muted"><span class="ico">🔒</span>Hidden until kickoff</div>';
       var cls = l.r ? (l.state === 'post' ? l.r : l.r + ' trending') : '';
       return '<div class="leg ' + cls + '"><span class="ico">' + (l.r ? ICON[l.r] : '•') + '</span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' +
         esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></div>';
     }).join('');
     if (bet.adminEdit) h += '<div class="adminmark">✎ ' + (bet.adminEdit.action === 'added' ? 'Added' : 'Edited') + ' by admin · ' + stamp(bet.adminEdit.at) + '</div>';
     if (grade.needsReview) h += '<div class="flag">⚑ A leg pushed, so this pays as a smaller bet (' + money(grade.ret) + '). Waiting on Jon to confirm.</div>';
-    if (canCancel) h += '<button class="link danger" data-act="cancelBet" data-id="' + bet.id + '">Cancel this bet</button>';
     if (opts.admin) h += '<button class="link" data-act="betFormEdit" data-id="' + bet.id + '">Edit</button> <button class="link danger" data-act="adminDelBet" data-id="' + bet.id + '">Delete</button>';
     return h + '</div>';
   }
@@ -607,7 +653,7 @@
       session.admin = true; saveSession();
     },
     adminLogout: function () { delete session.admin; saveSession(); },
-    pool: function (el) { ui.poolId = el.dataset.id; ui.slateId = null; ui.slip = []; },
+    pool: function (el) { ui.poolId = el.dataset.id; ui.slateId = null; ui.slip = []; ui.editId = null; },
     toggle: function (el) { ui.open[el.dataset.k] = !ui.open[el.dataset.k]; },
     refresh: function () { refreshScores(); toast('Refreshing scores…'); },
 
@@ -621,29 +667,41 @@
       ui.slip.push(leg);
     },
     slipRemove: function (el) { ui.slip.splice(+el.dataset.i, 1); },
-    slipClear: function () { ui.slip = []; ui.stake = ''; },
+    slipClear: function () { ui.slip = []; ui.stake = ''; ui.editId = null; },
+    editBet: function (el) {
+      var b = (D().bets || {})[el.dataset.id]; if (!b) return;
+      if (betLocked(b, D().slates[b.slateId], Date.now())) return toast('Too late, a game in this bet has kicked off.');
+      ui.editId = el.dataset.id; ui.stake = String(b.stake / 1000);
+      ui.slip = b.legs.map(function (l) { return { gameId: l.gameId, market: l.market, side: l.side }; });
+    },
     stake: function (el) {
-      var sid = curSlateId(), slate = D().slates[sid], bal = L.balance(slate, me(), betsOf(sid)), v = el.dataset.v;
+      var sid = curSlateId(), slate = D().slates[sid], v = el.dataset.v;
+      var bal = L.balance(slate, me(), betsOf(sid).filter(function (b) { return b.id !== ui.editId; }));
       var cur = parseFloat(ui.stake) || 0;
       var next = v === 'min' ? slate.minBet / 1000 : v === 'max' ? bal / 1000 : cur + +v;
       ui.stake = String(Math.max(0, Math.min(next, bal / 1000)));
     },
     place: function () {
-      var sid = curSlateId(), slate = D().slates[sid], stake = stakeDollars();
-      var err = L.validateBet(slate, me(), ui.slip, stake, betsOf(sid), live, Date.now());
+      var sid = curSlateId(), slate = D().slates[sid], stake = stakeDollars(), ed = editing(sid);
+      if (ed && betLocked(ed, slate, Date.now())) { ui.slip = []; ui.stake = ''; ui.editId = null; toast('Too late, a game in this bet has kicked off. It stays as it was.'); return; }
+      var err = L.validateBet(slate, me(), ui.slip, stake, betsOf(sid).filter(function (b) { return !ed || b.id !== ed.id; }), live, Date.now());
       if (err) return toast(err);
-      Store.set('bets/' + Store.newId(), {
+      var bet = {
         slateId: sid, playerId: me(), type: ui.slip.length > 1 ? 'parlay' : 'straight', stake: stake,
-        legs: ui.slip.map(function (l) { return { gameId: l.gameId, market: l.market, side: l.side }; }), placedAt: Date.now()
-      });
-      ui.slip = []; ui.stake = '';
-      toast('Bet placed. Good luck.');
+        legs: ui.slip.map(function (l) { return { gameId: l.gameId, market: l.market, side: l.side }; }), placedAt: ed ? ed.placedAt : Date.now()
+      };
+      if (ed) bet.editedAt = Date.now();
+      Store.set('bets/' + (ed ? ed.id : Store.newId()), bet);
+      ui.slip = []; ui.stake = ''; ui.editId = null;
+      toast(ed ? 'Bet changed.' : 'Bet placed. Good luck.');
     },
     cancelBet: function (el) {
       var b = (D().bets || {})[el.dataset.id]; if (!b) return;
       var slate = D().slates[b.slateId], now = Date.now();
       if (b.legs.some(function (l) { var g = slate.games[l.gameId]; return g && L.isLocked(g, live, now); })) return toast('Too late, a game in this bet has kicked off.');
-      if (confirm('Cancel this bet and get your ' + money(b.stake) + ' back?')) Store.remove('bets/' + el.dataset.id);
+      if (!confirm('Remove this bet and get your ' + money(b.stake) + ' back?')) return false;
+      Store.remove('bets/' + el.dataset.id);
+      if (ui.editId === el.dataset.id) { ui.slip = []; ui.stake = ''; ui.editId = null; }
     },
 
     // --- admin ---
