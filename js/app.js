@@ -28,6 +28,7 @@
     if (a >= 1e3) return s + '$' + +(a / 1e3).toFixed(3) + 'K';
     return s + '$' + a;
   }
+  function full(n) { return (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US'); }
   function when(iso, long) {
     if (!iso) return 'Time TBD';
     var o = { weekday: 'short', hour: 'numeric', minute: '2-digit' };
@@ -340,8 +341,8 @@
       var open = ui.open['p:' + r.playerId];
       return '<div class="card stand' + (r.playerId === me() ? ' me' : '') + '"><button class="stand-row" data-act="toggle" data-k="p:' + r.playerId + '">' +
         '<span class="rank">' + (i + 1) + '</span><span class="name">' + esc(r.name) + '<small>' +
-        (r.bets.length ? money(r.inPlay) + ' still in play' + (r.unbet > 0 ? ' · ' + money(r.unbet) + ' not bet' : '') : 'No bets yet') + '</small></span>' +
-        '<b class="tot' + (r.total > 0 ? ' up' : r.total < 0 ? ' down' : '') + '">' + (r.total > 0 ? '+' : '') + money(r.total) + '</b></button>' +
+        (r.bets.length ? full(r.inPlay) + ' still in play' + (r.unbet > 0 ? ' · ' + full(r.unbet) + ' not bet' : '') : 'No bets yet') + '</small></span>' +
+        '<b class="tot' + (r.total > 0 ? ' up' : r.total < 0 ? ' down' : '') + '">' + (r.total > 0 ? '+' : '') + full(r.total) + '</b></button>' +
         (open ? '<div class="stand-bets">' + (r.bets.map(function (x) { return betHtml(x.bet, x.grade, slate); }).join('') || '<p class="muted">No bets.</p>') + '</div>' : '') + '</div>';
     }).join('');
     return h;
