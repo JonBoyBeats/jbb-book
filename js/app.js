@@ -534,7 +534,7 @@
       '<label>Each player starts with<select id="f_allot" data-set="' + p + 'allotment" data-type="int">' +
       [1000000, 2000000].map(function (v) { return '<option value="' + v + '"' + (slate.allotment === v ? ' selected' : '') + '>' + money(v) + '</option>'; }).join('') + '</select></label>' +
       '<label>Minimum bet (in $ thousands)' + field(p + 'minBet', 'k', slate.minBet, 'inputmode="numeric"') + '</label>' +
-      '<label>Scores come from<select id="f_league" data-set="' + p + 'league" data-type="text">' +
+      '<label>Default league<select id="f_league" data-set="' + p + 'league" data-type="text">' +
       [['college-football', 'College football'], ['nfl', 'NFL']].map(function (v) { return '<option value="' + v[0] + '"' + (slate.league === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label></div>';
 
     h += '<div class="lockbox ' + (locked ? 'ok' : 'warn') + '"><span>' + (locked ? '🔒 <b>Lines are LOCKED.</b> Players see them as official. Unlock to change a number.'
@@ -564,7 +564,10 @@
     // Add games
     var today = toLocalInput(new Date().toISOString()).slice(0, 10), week = toLocalInput(new Date(Date.now() + 6 * 864e5).toISOString()).slice(0, 10);
     h += '<h3>Add games</h3><div class="formrow"><label>From<input id="espnFrom" type="date" value="' + ((ui.espn || {}).from || today) + '"></label>' +
-      '<label>To<input id="espnTo" type="date" value="' + ((ui.espn || {}).to || week) + '"></label><button class="btn" data-act="espnFind">Find games on ESPN</button></div>';
+      '<label>To<input id="espnTo" type="date" value="' + ((ui.espn || {}).to || week) + '"></label>' +
+      '<label>League<select id="espnLeague">' + [['college-football', 'College football'], ['nfl', 'NFL']].map(function (v) {
+        return '<option value="' + v[0] + '"' + (((ui.espn || {}).league || slate.league) === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label>' +
+      '<button class="btn" data-act="espnFind">Find games on ESPN</button></div>';
     if (ui.espn && ui.espn.msg) h += '<p class="muted">' + esc(ui.espn.msg) + '</p>';
     if (ui.espn && ui.espn.events) {
       h += '<div class="espnlist">' + ui.espn.events.map(function (e, i) {
@@ -776,21 +779,21 @@
       Store.remove('slates/' + sid + '/games/' + gid);
     },
     espnFind: function () {
-      var from = val('espnFrom'), to = val('espnTo'), slate = D().slates[curSlateId()];
+      var from = val('espnFrom'), to = val('espnTo'), league = val('espnLeague');
       if (!from || !to) return toast('Pick both dates.');
-      ui.espn = { from: from, to: to, msg: 'Looking…' };
-      ESPN.fetchRange(slate.league, new Date(from + 'T12:00:00'), new Date(to + 'T12:00:00')).then(function (evs) {
+      ui.espn = { from: from, to: to, league: league, msg: 'Looking…' };
+      ESPN.fetchRange(league, new Date(from + 'T12:00:00'), new Date(to + 'T12:00:00')).then(function (evs) {
         evs.sort(function (a, b) { return Date.parse(a.kickoff) - Date.parse(b.kickoff); });
-        ui.espn = { from: from, to: to, events: evs, msg: evs.length ? '' : 'ESPN lists no games in those dates.' };
+        ui.espn = { from: from, to: to, league: league, events: evs, msg: evs.length ? '' : 'ESPN lists no games in those dates.' };
         scheduleRender(true);
-      }).catch(function (e) { ui.espn = { from: from, to: to, msg: 'Could not reach ESPN (' + e.message + '). Try again, or add the game by hand.' }; scheduleRender(true); });
+      }).catch(function (e) { ui.espn = { from: from, to: to, league: league, msg: 'Could not reach ESPN (' + e.message + '). Try again, or add the game by hand.' }; scheduleRender(true); });
     },
     espnAdd: function (el) {
       var e = ui.espn.events[+el.dataset.i], sid = curSlateId();
       live[e.espnId] = e;
       Store.set('slates/' + sid + '/games/g' + e.espnId, {
         espnId: e.espnId, awayName: e.awayName, awayAbbr: e.awayAbbr, homeName: e.homeName, homeAbbr: e.homeAbbr,
-        kickoff: e.kickoff, spread: e.spread, total: e.total
+        kickoff: e.kickoff, spread: e.spread, total: e.total, league: ui.espn.league
       });
     },
     addGameManual: function () {
@@ -898,10 +901,14 @@
   function refreshScores() {
     var sid = Store.data && curSlateId(), slate = sid && D().slates[sid];
     if (!slate) return;
-    var times = games(slate).filter(function (g) { return g.espnId && g.kickoff; }).map(function (g) { return Date.parse(g.kickoff); });
-    if (!times.length) return;
-    ESPN.fetchRange(slate.league, new Date(Math.min.apply(null, times)), new Date(Math.max.apply(null, times))).then(function (evs) {
-      evs.forEach(function (e) { live[e.espnId] = e; });
+    // A slate can mix college and NFL games, so fetch each league over its own dates.
+    var byLeague = {};
+    games(slate).forEach(function (g) { if (g.espnId && g.kickoff) (byLeague[g.league || slate.league] = byLeague[g.league || slate.league] || []).push(Date.parse(g.kickoff)); });
+    if (!Object.keys(byLeague).length) return;
+    Promise.all(Object.keys(byLeague).map(function (lg) {
+      return ESPN.fetchRange(lg, new Date(Math.min.apply(null, byLeague[lg])), new Date(Math.max.apply(null, byLeague[lg])));
+    })).then(function (lists) {
+      lists.forEach(function (evs) { evs.forEach(function (e) { live[e.espnId] = e; }); });
       liveAt = Date.now(); liveErr = '';
       localStorage.setItem(SCORES_KEY, JSON.stringify(live));
       // Don't redraw the admin page under Jon while he is typing in it.
