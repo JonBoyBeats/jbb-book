@@ -172,9 +172,12 @@
   }
 
   function started(slate) { return L.slateStarted(slate, live, Date.now()); }
+  function closed(slate, g) { return !g || L.gameClosed(slate, g, live, Date.now()); }
+  function byGame(slate) { return slate.lockMode === 'game'; }
 
   function lockBanner(slate) {
-    if (started(slate)) return '<div class="banner ok">🔒 This round has kicked off. All bets are locked and everyone\'s picks are showing.</div>';
+    if (started(slate)) return byGame(slate) ? '<div class="banner ok">This round is under way. You can still bet any game that has not kicked off. Each game locks at its own kickoff.</div>'
+      : '<div class="banner ok">🔒 This round has kicked off. All bets are locked and everyone\'s picks are showing.</div>';
     return slate.linesLocked
       ? '<div class="banner ok">🔒 Lines are locked. These are the official numbers.</div>'
       : '<div class="banner warn"><b>⚠️ Lines are NOT locked yet.</b> You can bet now, but the numbers may move. Every bet is graded at the final lines Jon locks.</div>';
@@ -205,7 +208,7 @@
     var b = ui.editId && (D().bets || {})[ui.editId];
     return b && b.slateId === sid && b.playerId === me() ? Object.assign({ id: ui.editId }, b) : null;
   }
-  function betLocked(b, slate) { return started(slate); }
+  function betLocked(b, slate) { return b.legs.some(function (l) { return closed(slate, (slate.games || {})[l.gameId]); }); }
   function legsText(legs, slate) {
     return legs.map(function (l) {
       var g = (slate.games || {})[l.gameId];
@@ -259,17 +262,18 @@
 
     // Finished games drop off the board. Their results are in the Finished list above.
     var gs = games(slate).filter(function (g) { return L.score(g, live).state !== 'post'; });
-    var locked = started(slate);
+    var anyOpen = gs.some(function (g) { return !closed(slate, g); });
     h += '<h2>Games</h2>';
     if (!gs.length) h += '<p class="muted pad">' + (games(slate).length ? 'Every game on this slate is finished.' : 'No games on this slate yet.') + '</p>';
     h += gs.map(function (g) {
+      var locked = closed(slate, g);
       return '<div class="card game' + (locked ? ' locked' : '') + '"><div class="g-head"><span>' + when(g.kickoff) + '</span>' + gameTag(g, locked) + '</div>' +
         '<div class="g-grid"><span></span><span class="col">Spread</span><span class="col">Total</span>' +
         '<span class="team">' + esc(g.awayName) + '</span>' + pickBtn(g, 'spread', 'away', locked, held) + pickBtn(g, 'total', 'over', locked, held) +
         '<span class="team">' + esc(g.homeName) + '</span>' + pickBtn(g, 'spread', 'home', locked, held) + pickBtn(g, 'total', 'under', locked, held) +
         '</div></div>';
     }).join('');
-    if (gs.length && !locked) h += '<p class="hint">Tap one line for a straight bet (even money). Tap 2 or 3 for a parlay (2 legs pays 3 to 1, 3 legs pays 6 to 1). <b>All bets lock when the first game kicks off' + (gs[0].kickoff ? ', ' + when(gs[0].kickoff) : '') + '.</b>' +
+    if (anyOpen) h += '<p class="hint">Tap one line for a straight bet (even money). Tap 2 or 3 for a parlay (2 legs pays 3 to 1, 3 legs pays 6 to 1). <b>' + (byGame(slate) ? 'Each game locks at its own kickoff.' : 'All bets lock when the first game kicks off' + (gs[0].kickoff ? ', ' + when(gs[0].kickoff) : '') + '.') + '</b>' +
       (open.length ? ' <span class="minekey">●</span> marks a line you already have.' : '') + '</p>';
     if (ui.slip.length || ed) h += slipHtml(slate, bal, ed);
     return h;
@@ -307,7 +311,7 @@
   var ICON = { win: '✓', loss: '✗', push: '↔' };
   function betHtml(bet, grade, slate, opts) {
     opts = opts || {};
-    var n = bet.legs.length, open = started(slate);
+    var n = bet.legs.length;
     var kind = bet.type === 'parlay' ? n + '-leg parlay' : 'Straight';
     var pill;
     if (grade.status === 'won') pill = '<span class="pill won">Won +' + money(grade.ret - bet.stake) + '</span>';
@@ -320,7 +324,7 @@
     h += grade.legs.map(function (l) {
       var g = (slate.games || {})[l.gameId];
       if (!g) return '<div class="leg muted">Game removed</div>';
-      if (!open && !opts.admin && bet.playerId !== me()) return '<div class="leg muted"><span class="ico">🔒</span>Hidden until the first kickoff</div>';
+      if (!closed(slate, g) && !opts.admin && bet.playerId !== me()) return '<div class="leg muted"><span class="ico">🔒</span>Hidden until ' + (byGame(slate) ? 'kickoff' : 'the first kickoff') + '</div>';
       var cls = l.r ? (l.state === 'post' ? l.r : l.r + ' trending') : '';
       return '<div class="leg ' + cls + '"><span class="ico">' + (l.r ? ICON[l.r] : '•') + '</span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' +
         esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></div>';
@@ -370,8 +374,8 @@
   function rootView(sid, slate) {
     var bets = betsOf(sid), all = players(), now = Date.now();
     // Other people's picks stay hidden until the round's first kickoff.
-    var shown = started(slate);
-    var root = L.rooting(slate, bets, live, function (b) { return shown || b.playerId === me(); });
+    var each = byGame(slate), any = started(slate);
+    var root = L.rooting(slate, bets, live, function (b, l) { return b.playerId === me() || closed(slate, slate.games[l.gameId]); });
     function side(g, market, s) {
       var list = root[g.id][market][s].slice().sort(function (a, b) { return (b.straight + b.parlay) - (a.straight + a.parlay); });
       var sum = list.reduce(function (t, e) { return t + e.straight + e.parlay; }, 0);
@@ -386,13 +390,13 @@
     // Games in progress first, then upcoming, then the parlays, then finals.
     var order = { 'in': 0, pre: 1, post: 2 };
     function gameCard(g) {
-      var r = root[g.id], inGame = {};
+      var r = root[g.id], inGame = {}, shown = closed(slate, g);
       [r.spread.away, r.spread.home, r.total.over, r.total.under].forEach(function (list) { list.forEach(function (e) { inGame[e.playerId] = 1; }); });
       var none = all.filter(function (p) { return !inGame[p.id]; }).map(function (p) { return p.name; });
       var sc = L.score(g, live);
       return '<div class="card root"><div class="g-head"><span><b>' + (sc.state === 'pre' ? esc(g.awayName + ' @ ' + g.homeName) + '</b> · ' + when(g.kickoff)
         : esc(g.awayAbbr) + ' ' + sc.away + ' – ' + esc(g.homeAbbr) + ' ' + sc.home + '</b>') + '</span>' + gameTag(g, shown) + '</div>' +
-        (shown ? rootFor(r, g, 'spread') + rootFor(r, g, 'total') : '<div class="best muted">🔒 Everyone else\'s picks show when the first game kicks off. Until then you only see your own.</div>') +
+        (shown ? rootFor(r, g, 'spread') + rootFor(r, g, 'total') : '<div class="best muted">🔒 Everyone else\'s picks show when ' + (each ? 'this game' : 'the first game') + ' kicks off. Until then you only see your own.</div>') +
         '<div class="sides">' + side(g, 'spread', 'away') + side(g, 'spread', 'home') + '</div>' +
         '<div class="sides">' + side(g, 'total', 'over') + side(g, 'total', 'under') + '</div>' +
         (shown && none.length ? '<div class="none muted">No action: ' + esc(none.join(', ')) + '</div>' : '') + '</div>';
@@ -400,10 +404,11 @@
     var gs = games(slate).sort(function (a, b) { return order[L.score(a, live).state] - order[L.score(b, live).state]; });
     var isDone = function (g) { return L.score(g, live).state === 'post'; };
     h += gs.filter(function (g) { return !isDone(g); }).map(gameCard).join('');
+    var shown = each || any;
     var pars = bets.filter(function (b) { return b.type === 'parlay' && (shown || b.playerId === me()); })
       .map(function (b) { return { bet: b, grade: L.gradeBet(b, slate, live) }; })
       .sort(function (a, b) { return a.grade.final - b.grade.final; });
-    h += '<h2>Parlays</h2>' + (shown ? '' : '<p class="hint">Everyone else\'s parlays show when the first game kicks off.</p>') +
+    h += '<h2>Parlays</h2>' + (each ? '<p class="hint">A leg stays hidden until its game kicks off.</p>' : shown ? '' : '<p class="hint">Everyone else\'s parlays show when the first game kicks off.</p>') +
       (pars.map(function (x) { return betHtml(x.bet, x.grade, slate, { who: true }); }).join('') || '<p class="muted pad">' + (shown ? 'Nobody played a parlay.' : 'You have no parlays.') + '</p>');
     var fin = gs.filter(isDone);
     if (fin.length) h += '<h2>Finished games</h2>' + fin.map(gameCard).join('');
@@ -506,7 +511,7 @@
     var f = ui.betForm, gs = games(slate), now = Date.now();
     if (!f) return '<div class="arow"><button class="btn primary" data-act="betFormNew">Add a bet for a player</button></div>';
     var left = D().players[f.playerId] ? L.balance(slate, f.playerId, betsOf(sid).filter(function (b) { return b.id !== f.id; })) : null;
-    var late = started(slate);
+    var late = f.legs.some(function (l) { return l.g && closed(slate, slate.games[l.g]); });
     var h = '<div class="card betform" id="betForm"><h2>' + (f.id ? 'Edit bet for ' + esc(playerName(f.playerId)) : 'Add a bet for a player') + '</h2><div class="formrow">' +
       '<label>Player<select id="bfPlayer" data-bf="playerId"' + (f.id ? ' disabled' : '') + '><option value="">Pick a player…</option>' + players().map(function (pl) {
         return '<option value="' + pl.id + '"' + (f.playerId === pl.id ? ' selected' : '') + '>' + esc(pl.name) + '</option>'; }).join('') + '</select></label>' +
@@ -522,7 +527,7 @@
           return '<option value="' + v + '"' + (l.p === v ? ' selected' : '') + (L.hasLine(g, o[0]) ? '' : ' disabled') + '>' + esc(L.legLabel({ market: o[0], side: o[1] }, g)) + '</option>';
         }).join('') : '') + '</select></label></div>';
     }).join('');
-    if (late) h += '<div class="banner warn"><b>⚠️ This round has already kicked off.</b> You can still save this. It will be marked “by admin” on the bet and recorded in the change log.</div>';
+    if (late) h += '<div class="banner warn"><b>⚠️ Betting has already closed on a game in this bet.</b> You can still save this. It will be marked “by admin” on the bet and recorded in the change log.</div>';
     return h + '<div class="arow"><span><button class="btn primary" data-act="betFormSave">' + (f.id ? 'Save changes' : 'Add bet') + '</button> <button class="btn" data-act="betFormCancel">Cancel</button></span></div></div>';
   }
 
@@ -534,6 +539,8 @@
       '<label>Each player starts with<select id="f_allot" data-set="' + p + 'allotment" data-type="int">' +
       [1000000, 2000000].map(function (v) { return '<option value="' + v + '"' + (slate.allotment === v ? ' selected' : '') + '>' + money(v) + '</option>'; }).join('') + '</select></label>' +
       '<label>Minimum bet (in $ thousands)' + field(p + 'minBet', 'k', slate.minBet, 'inputmode="numeric"') + '</label>' +
+      '<label>Bets lock<select id="f_lockMode" data-set="' + p + 'lockMode" data-type="text">' +
+      [['round', 'All at the first kickoff'], ['game', 'Game by game']].map(function (v) { return '<option value="' + v[0] + '"' + ((slate.lockMode || 'round') === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label>' +
       '<label>Default league<select id="f_league" data-set="' + p + 'league" data-type="text">' +
       [['college-football', 'College football'], ['nfl', 'NFL']].map(function (v) { return '<option value="' + v[0] + '"' + (slate.league === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label></div>';
 
@@ -690,7 +697,7 @@
     slipClear: function () { ui.slip = []; ui.stake = ''; ui.editId = null; },
     editBet: function (el) {
       var b = (D().bets || {})[el.dataset.id]; if (!b) return;
-      if (betLocked(b, D().slates[b.slateId])) return toast('Too late, the round has kicked off.');
+      if (betLocked(b, D().slates[b.slateId])) return toast('Too late, a game in this bet has kicked off.');
       ui.editId = el.dataset.id; ui.stake = String(b.stake / 1000);
       ui.slip = b.legs.map(function (l) { return { gameId: l.gameId, market: l.market, side: l.side }; });
     },
@@ -703,7 +710,7 @@
     },
     place: function () {
       var sid = curSlateId(), slate = D().slates[sid], stake = stakeDollars(), ed = editing(sid);
-      if (ed && betLocked(ed, slate)) { ui.slip = []; ui.stake = ''; ui.editId = null; toast('Too late, the round has kicked off. Your bet stays as it was.'); return; }
+      if (ed && betLocked(ed, slate)) { ui.slip = []; ui.stake = ''; ui.editId = null; toast('Too late, a game in this bet has kicked off. Your bet stays as it was.'); return; }
       var err = L.validateBet(slate, me(), ui.slip, stake, betsOf(sid).filter(function (b) { return !ed || b.id !== ed.id; }), live, Date.now());
       if (err) return toast(err);
       var bet = {
@@ -718,7 +725,7 @@
     cancelBet: function (el) {
       var b = (D().bets || {})[el.dataset.id]; if (!b) return;
       var slate = D().slates[b.slateId], now = Date.now();
-      if (started(slate)) return toast('Too late, the round has kicked off.');
+      if (betLocked(b, slate)) return toast('Too late, betting on this has closed.');
       if (!confirm('Remove this bet and get your ' + money(b.stake) + ' back?')) return false;
       Store.remove('bets/' + el.dataset.id);
       if (ui.editId === el.dataset.id) { ui.slip = []; ui.stake = ''; ui.editId = null; }

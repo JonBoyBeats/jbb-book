@@ -143,4 +143,13 @@ assert.ok(/max/.test(v([leg('a', 'spread', 'home'), leg('b', 'spread', 'home'), 
 const noLine = JSON.parse(JSON.stringify(slate)); noLine.games.a.spread = null;
 assert.ok(/No line/.test(L.validateBet(noLine, 'p1', [leg('a', 'spread', 'home')], 100 * K, [], {}, now)));
 
+// game-by-game rounds: only the game that kicked off is closed
+const rolling = JSON.parse(JSON.stringify(slate)); rolling.lockMode = 'game';
+const afterA = Date.parse('2026-12-19T01:00:00Z');
+assert.ok(/kicked off/.test(L.validateBet(rolling, 'p1', [leg('a', 'spread', 'home')], 100 * K, [], {}, afterA)));
+assert.strictEqual(L.validateBet(rolling, 'p1', [leg('b', 'spread', 'home')], 100 * K, [], {}, afterA), null);
+assert.ok(/kicked off/.test(L.validateBet(rolling, 'p1', [leg('b', 'spread', 'home'), leg('a', 'total', 'over')], 100 * K, [], {}, afterA)));
+assert.strictEqual(L.gameClosed(rolling, rolling.games.b, {}, afterA), false);
+assert.strictEqual(L.gameClosed(slate, slate.games.b, {}, afterA), true);
+
 console.log('All rule checks passed.');
