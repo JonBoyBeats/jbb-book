@@ -37,6 +37,12 @@
     return Object.keys(games).some(function (id) { return isLocked(games[id], live, now); });
   }
 
+  // Is this game closed for betting (and are picks on it showing)? Normally the whole
+  // round closes at its first kickoff. With slate.lockMode 'game', each game closes at its own.
+  function gameClosed(slate, game, live, now) {
+    return slate.lockMode === 'game' ? isLocked(game, live, now) : slateStarted(slate, live, now);
+  }
+
   function hasLine(game, market) {
     return typeof game[market] === 'number';
   }
@@ -176,7 +182,7 @@
   // skipLock: the admin may fix a bet after kickoff.
   function validateBet(slate, playerId, legs, stake, bets, live, now, skipLock) {
     var games = slate.games || {};
-    if (!skipLock && slateStarted(slate, live, now)) return 'The first game has kicked off, so bets are locked for this round.';
+    if (!skipLock && slate.lockMode !== 'game' && slateStarted(slate, live, now)) return 'The first game has kicked off, so bets are locked for this round.';
     if (!legs.length) return 'Pick something first.';
     if (legs.length > 3) return 'Parlays are 2 or 3 legs max.';
     var seen = {};
@@ -184,6 +190,7 @@
       var l = legs[i], g = games[l.gameId];
       if (!g) return 'That game is no longer on the board.';
       if (!hasLine(g, l.market)) return 'No line posted yet for ' + g.awayAbbr + ' @ ' + g.homeAbbr + '.';
+      if (!skipLock && gameClosed(slate, g, live, now)) return g.awayAbbr + ' @ ' + g.homeAbbr + ' has kicked off, so bets on it are locked.';
       var k = l.gameId + '|' + l.market;
       if (seen[k]) return 'You can\'t take both sides of the same line in one bet.';
       seen[k] = true;
@@ -195,7 +202,7 @@
   }
 
   var Logic = {
-    RETURN_MULT: RETURN_MULT, fmtLine: fmtLine, score: score, isLocked: isLocked, slateStarted: slateStarted, hasLine: hasLine,
+    RETURN_MULT: RETURN_MULT, fmtLine: fmtLine, score: score, isLocked: isLocked, slateStarted: slateStarted, gameClosed: gameClosed, hasLine: hasLine,
     sideLine: sideLine, legLabel: legLabel, legResult: legResult, gradeBet: gradeBet, maxReturn: maxReturn,
     balance: balance, standings: standings, rooting: rooting, validateBet: validateBet
   };

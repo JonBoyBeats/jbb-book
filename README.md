@@ -82,6 +82,8 @@ with the lines left empty for Jon.
 - Players can bet before lines are locked, with a clear warning. Bets always grade at the lines
   as they stand when Jon locks them, not the number showing when the bet was made.
 - All bets in a round lock when its first game kicks off. Until then a bet can be edited or removed.
+  Jon can switch a round to "Game by game" in its settings: then each game locks, and shows everyone's
+  picks on it, at its own kickoff.
 
 ## For whoever works on the code
 
