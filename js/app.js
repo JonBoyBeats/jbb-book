@@ -340,7 +340,7 @@
     var bets = betsOf(sid);
     var h = '<div class="refresh"><span class="muted">' + (liveErr ? 'Scores unavailable: ' + esc(liveErr) : liveAt ? 'Scores updated ' + new Date(liveAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : 'Scores from ESPN') +
       '</span><button class="link" data-act="refresh">Refresh</button></div>';
-    h += '<h2>Standings</h2><p class="hint">Once the first game kicks off everyone is down their full ' + money(slate.allotment) + ', bet or not. Money comes back only as each bet settles; a parlay settles when its last game ends. Tap a name to see bets.</p>';
+    h += '<h2>Standings</h2><p class="hint">Once the first game kicks off everyone is down whatever they have bet. Money comes back only as each bet settles; a parlay settles when its last game ends. Money you never bet is not lost. Tap a name to see bets.</p>';
     h += L.standings(slate, players(), bets, live, Date.now()).map(function (r, i) {
       var open = ui.open['p:' + r.playerId];
       return '<div class="card stand' + (r.playerId === me() ? ' me' : '') + '"><button class="stand-row" data-act="toggle" data-k="p:' + r.playerId + '">' +
