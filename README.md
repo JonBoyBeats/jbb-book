@@ -71,8 +71,8 @@ with the lines left empty for Jon.
 ## The rules the app follows
 
 - Everyone starts each slate fresh with the slate's amount. Nothing rolls over.
-- Standings: level until the slate's first kickoff. From then on everyone is down the full starting
-  amount, bet or not, and money comes back only as each bet settles (a parlay when its last game
+- Standings: level until the slate's first kickoff. From then on everyone is down whatever
+  they have bet (money never bet is not lost), and money comes back only as each bet settles (a parlay when its last game
   ends, or at $0 as soon as a leg loses).
 - Straight bet on a spread or total: even money ($200K returns $400K).
 - Parlays: 2 legs pays 3 to 1 ($100K returns $400K), 3 legs pays 6 to 1 ($100K returns $700K).

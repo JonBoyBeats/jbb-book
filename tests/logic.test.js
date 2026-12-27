@@ -100,10 +100,10 @@ assert.strictEqual(L.balance(slate, 'p1', bets), 400 * K);
 const three = [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }, { id: 'p3', name: 'C' }];
 // before the first kickoff everyone is level
 assert.deepStrictEqual(L.standings(slate, three, bets, {}, Date.parse('2026-12-18T12:00:00Z')).map(r => [r.name, r.total]), [['A', 0], ['B', 0], ['C', 0]]);
-// after it: everyone is down the full $1M, and only settled bets come back (A's open $100K and unbet $400K count for nothing)
+// after it: everyone is down what they bet, and only settled bets come back (A's open $100K is still out; unbet money is not lost)
 const st = L.standings(slate, three, bets, live, Date.parse('2026-12-19T05:00:00Z'));
 assert.deepStrictEqual(st.map(r => [r.name, r.total, r.unbet, r.inPlay]),
-  [['A', -400 * K, 400 * K, 100 * K], ['B', -1000 * K, 500 * K, 0], ['C', -1000 * K, 1000 * K, 0]]);
+  [['A', 0, 400 * K, 100 * K], ['C', 0, 1000 * K, 0], ['B', -500 * K, 500 * K, 0]]);
 // a bet on a game in progress adds nothing until it is final; a parlay pays only when its last leg settles
 const seq = [bet('straight', 500 * K, [leg('a', 'spread', 'home')]), bet('parlay', 500 * K, [leg('a', 'spread', 'home'), leg('b', 'spread', 'home')])];
 const one = [{ id: 'p1', name: 'A' }], late = Date.parse('2026-12-20T05:00:00Z');

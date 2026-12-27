@@ -132,18 +132,19 @@
 
   /* Standings for one slate, as a running win/loss figure.
      Before the slate's first kickoff everyone is level at 0. From then on
-     everyone is down their whole starting amount, bet or not, and money is added
-     back only as each bet settles. A parlay settles when its last leg finishes,
+     everyone is down whatever they have bet, and money is added back only as each
+     bet settles. Money a player never bets is not lost. A parlay settles when its last leg finishes,
      or at 0 the moment a leg loses. Nothing unsettled is ever counted. */
   function standings(slate, players, bets, live, now) {
     var games = slate.games || {};
     var started = slateStarted(slate, live, now);
     var rows = players.map(function (p) {
-      var row = { playerId: p.id, name: p.name, unbet: slate.allotment, inPlay: 0, total: started ? -slate.allotment : 0, bets: [] };
+      var row = { playerId: p.id, name: p.name, unbet: slate.allotment, inPlay: 0, total: 0, bets: [] };
       bets.forEach(function (b) {
         if (b.playerId !== p.id) return;
         var g = gradeBet(b, slate, live);
         row.unbet -= b.stake;
+        if (started) row.total -= b.stake;
         if (!g.final) row.inPlay += b.stake;
         else if (started) row.total += g.ret;
         row.bets.push({ bet: b, grade: g });
