@@ -139,6 +139,9 @@ h3.sub { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; colo
 .tot { font-size: 20px; } .tot.up { color: var(--green); } .tot.down { color: var(--red); }
 .stand-bets { border-top: 1px solid var(--line); padding: 2px 0 6px; }
 .stand-bets .card { background: var(--card2); }
+.rd-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 14px; font-size: 14px; border-bottom: 1px solid var(--line); }
+.rd-row b.up { color: var(--green); } .rd-row b.down { color: var(--red); }
+.rd-head { margin: 10px 14px 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 
 /* rooting guide */
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
