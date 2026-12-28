@@ -155,12 +155,12 @@
     h += '<main>';
     var hasHist = !!(window.JBB_HISTORY || {})[pid];
     if (ui.tab === 'live' && hasHist) {
-      h += '<div class="seg"><button class="' + (ui.hist ? '' : 'on') + '" data-act="hist" data-v="">This round</button>' +
+      h += '<div class="seg"><button class="' + (ui.hist ? '' : 'on') + '" data-act="hist" data-v="">This season</button>' +
         '<button class="' + (ui.hist ? 'on' : '') + '" data-act="hist" data-v="1">History</button></div>';
     }
     if (ui.tab === 'live' && hasHist && ui.hist) h += historyView(pid);
     else if (!slate) h += '<p class="muted pad">Nothing on the board yet. Jon is setting it up.</p>';
-    else if (ui.tab === 'live') h += liveView(sid, slate);
+    else if (ui.tab === 'live') h += liveView(sid, slate, pid);
     else if (ui.tab === 'root') h += rootView(sid, slate);
     else h += picksView(sid, slate);
     h += SPONSOR + '</main>';
@@ -336,18 +336,33 @@
   }
 
   /* ---------- Live board: standings only ---------- */
-  function liveView(sid, slate) {
-    var bets = betsOf(sid);
+  // Season standings: every round in this pool added up. Tapping a name shows the
+  // round-by-round totals and that player's bets in the round picked at the top.
+  function liveView(sid, slate, pid) {
+    var now = Date.now(), ps = players();
+    var rounds = slatesOf(pid).map(function (s) {
+      var by = {};
+      L.standings(s, ps, betsOf(s.id), live, now).forEach(function (r) { by[r.playerId] = r; });
+      return { id: s.id, name: s.name, started: L.slateStarted(s, live, now), by: by };
+    });
+    var rows = ps.map(function (p) {
+      var row = { playerId: p.id, name: p.name, total: 0, inPlay: 0 };
+      rounds.forEach(function (rd) { row.total += rd.by[p.id].total; if (rd.started) row.inPlay += rd.by[p.id].inPlay; });
+      return row;
+    }).sort(function (a, b) { return b.total - a.total || a.name.localeCompare(b.name); });
+    var sign = function (n) { return (n > 0 ? '+' : '') + full(n); }, cls = function (n) { return n > 0 ? ' up' : n < 0 ? ' down' : ''; };
     var h = '<div class="refresh"><span class="muted">' + (liveErr ? 'Scores unavailable: ' + esc(liveErr) : liveAt ? 'Scores updated ' + new Date(liveAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : 'Scores from ESPN') +
       '</span><button class="link" data-act="refresh">Refresh</button></div>';
-    h += '<h2>Standings</h2><p class="hint">Once the first game kicks off everyone is down whatever they have bet. Money comes back only as each bet settles; a parlay settles when its last game ends. Money you never bet is not lost. Tap a name to see bets.</p>';
-    h += L.standings(slate, players(), bets, live, Date.now()).map(function (r, i) {
-      var open = ui.open['p:' + r.playerId];
+    h += '<h2>Season standings</h2><p class="hint">Every round this season added up. In each round you are down whatever you have bet once its first game kicks off, and money comes back as each bet settles. Money you never bet is not lost. Tap a name for the round-by-round totals and bets.</p>';
+    h += rows.map(function (r, i) {
+      var open = ui.open['p:' + r.playerId], cur = (rounds.filter(function (rd) { return rd.id === sid; })[0] || {}).by;
       return '<div class="card stand' + (r.playerId === me() ? ' me' : '') + '"><button class="stand-row" data-act="toggle" data-k="p:' + r.playerId + '">' +
-        '<span class="rank">' + (i + 1) + '</span><span class="name">' + esc(r.name) + '<small>' +
-        (r.bets.length ? full(r.inPlay) + ' still in play' + (r.unbet > 0 ? ' · ' + full(r.unbet) + ' not bet' : '') : 'No bets yet') + '</small></span>' +
-        '<b class="tot' + (r.total > 0 ? ' up' : r.total < 0 ? ' down' : '') + '">' + (r.total > 0 ? '+' : '') + full(r.total) + '</b></button>' +
-        (open ? '<div class="stand-bets">' + (r.bets.map(function (x) { return betHtml(x.bet, x.grade, slate); }).join('') || '<p class="muted">No bets.</p>') + '</div>' : '') + '</div>';
+        '<span class="rank">' + (i + 1) + '</span><span class="name">' + esc(r.name) + '<small>' + full(r.inPlay) + ' still in play</small></span>' +
+        '<b class="tot' + cls(r.total) + '">' + sign(r.total) + '</b></button>' +
+        (open ? '<div class="stand-bets">' + rounds.map(function (rd) {
+          return '<div class="rd-row"><span>' + esc(rd.name) + '</span><b class="' + cls(rd.by[r.playerId].total).trim() + '">' + (rd.started ? sign(rd.by[r.playerId].total) : 'Not started') + '</b></div>';
+        }).join('') + (cur ? '<div class="rd-head">Bets in ' + esc(slate.name) + '</div>' +
+          (cur[r.playerId].bets.map(function (x) { return betHtml(x.bet, x.grade, slate); }).join('') || '<p class="muted pad">No bets.</p>') : '') + '</div>' : '') + '</div>';
     }).join('');
     return h;
   }
@@ -911,10 +926,20 @@
     // A slate can mix college and NFL games, so fetch each league over its own dates.
     var byLeague = {};
     games(slate).forEach(function (g) { if (g.espnId && g.kickoff) (byLeague[g.league || slate.league] = byLeague[g.league || slate.league] || []).push(Date.parse(g.kickoff)); });
-    if (!Object.keys(byLeague).length) return;
-    Promise.all(Object.keys(byLeague).map(function (lg) {
-      return ESPN.fetchRange(lg, new Date(Math.min.apply(null, byLeague[lg])), new Date(Math.max.apply(null, byLeague[lg])));
-    })).then(function (lists) {
+    var jobs = Object.keys(byLeague).map(function (lg) { return [lg, new Date(Math.min.apply(null, byLeague[lg])), new Date(Math.max.apply(null, byLeague[lg]))]; });
+    // Season standings need the finals of the pool's other rounds too. Fetch a past
+    // game's day only until its final score is saved on this device.
+    var seen = {};
+    slatesOf(slate.poolId).forEach(function (s) {
+      if (s.id === sid) return;
+      games(s).forEach(function (g) {
+        if (!g.espnId || !g.kickoff || Date.parse(g.kickoff) > Date.now() || (live[g.espnId] || {}).state === 'post') return;
+        var d = new Date(g.kickoff), lg = g.league || s.league, k = lg + '|' + ESPN.etDay(d);
+        if (!seen[k]) { seen[k] = 1; jobs.push([lg, d, d]); }
+      });
+    });
+    if (!jobs.length) return;
+    Promise.all(jobs.map(function (j) { return ESPN.fetchRange(j[0], j[1], j[2]); })).then(function (lists) {
       lists.forEach(function (evs) { evs.forEach(function (e) { live[e.espnId] = e; }); });
       liveAt = Date.now(); liveErr = '';
       localStorage.setItem(SCORES_KEY, JSON.stringify(live));
