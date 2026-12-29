@@ -82,6 +82,17 @@ input:disabled { opacity: .55; }
 .pick.mine:disabled { opacity: .75; }
 .minekey { color: var(--green); }
 
+/* bonus tokens */
+.toks { display: flex; gap: 8px; margin: 0 12px; }
+.tok { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px; background: linear-gradient(160deg, #2a2140, #151e30); border: 1px solid #6b5bd6; border-radius: 14px; color: var(--text); text-align: center; }
+.tok-ico { font-size: 26px; line-height: 1; }
+.tok b { font-size: 14px; } .tok small { font-size: 11px; color: var(--muted); line-height: 1.25; }
+.tok.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(245,196,81,.35); }
+.tok.used { opacity: .4; filter: grayscale(1); }
+.tok-tag { font-size: 11px; font-weight: 700; color: #cbbfff; border: 1px solid #6b5bd6; border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+.slip.tokslip { border-color: #8d7bff; } .slip.tokslip .slip-title { color: #cbbfff; }
+.tokstake { flex: 1; font-weight: 700; font-size: 14px; }
+
 /* compact bet rows on Picks */
 h3.sub { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 12px 6px; }
 .tixlist { padding: 2px 12px; }
