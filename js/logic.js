@@ -53,6 +53,22 @@
     return leg.side === 'home' ? game.spread : -game.spread;
   }
 
+  /* Bonus tokens (a round has them when slate.tokens === 'on'). Each is one extra
+     $200K bet that does not come out of the player's starting amount.
+       boost:  any bet; winnings are 25% bigger.
+       safety: 3-leg parlay; one losing leg is forgiven and it pays as the smaller parlay.
+       mover:  straight bet; the spread moves 3 points, or the total 6, the bettor's way. */
+  var TOKEN_STAKE = 200000, TOKENS = ['boost', 'safety', 'mover'], BOOST = 1.25, MOVE = { spread: 3, total: 6 };
+
+  // The game as a token bet sees it: a Line Mover bet is graded and shown at its moved line.
+  function tokenGame(token, leg, game) {
+    if (token !== 'mover' || !game || !hasLine(game, leg.market)) return game;
+    var g = {}; Object.keys(game).forEach(function (k) { g[k] = game[k]; });
+    if (leg.market === 'spread') g.spread = game.spread + (leg.side === 'home' ? MOVE.spread : -MOVE.spread);
+    else g.total = game.total + (leg.side === 'over' ? -MOVE.total : MOVE.total);
+    return g;
+  }
+
   function legLabel(leg, game) {
     if (!hasLine(game, leg.market)) return leg.market === 'total' ? (leg.side === 'over' ? 'Over' : 'Under') : game[leg.side + 'Abbr'];
     if (leg.market === 'total') return (leg.side === 'over' ? 'Over ' : 'Under ') + game.total;
@@ -89,7 +105,7 @@
   function gradeBet(bet, slate, live) {
     var games = slate.games || {};
     var legs = bet.legs.map(function (l) {
-      var g = games[l.gameId];
+      var g = tokenGame(bet.token, l, games[l.gameId]);
       var res = g ? legResult(l, g, live) : { state: 'pre', r: null };
       return { gameId: l.gameId, market: l.market, side: l.side, state: res.state, r: res.r };
     });
@@ -97,12 +113,15 @@
     var fin = legs.filter(function (l) { return l.state === 'post'; });
     var wins = legs.filter(function (l) { return l.r === 'win'; }).length;
     var status, ret = null, value, needsReview = false;
+    var forgive = bet.token === 'safety' ? 1 : 0;
+    var lost = function (list) { return list.filter(function (l) { return l.r === 'loss'; }).length > forgive; };
+    var boost = function (v) { return bet.token === 'boost' && v > stake ? stake + (v - stake) * BOOST : v; };
 
-    if (fin.some(function (l) { return l.r === 'loss'; })) {
+    if (lost(fin)) {
       status = 'lost'; ret = 0;
     } else if (fin.length === legs.length) {
-      ret = stake * RETURN_MULT[wins];
-      if (bet.type === 'parlay' && wins < legs.length) {
+      ret = boost(stake * RETURN_MULT[wins]);
+      if (bet.type === 'parlay' && legs.some(function (l) { return l.r === 'push'; })) {
         if (bet.review && typeof bet.review.payout === 'number') ret = bet.review.payout;
         needsReview = !(bet.review && bet.review.confirmed);
       }
@@ -112,22 +131,23 @@
       if (!started.length) { status = 'open'; value = stake; }
       else {
         status = 'live';
-        if (started.some(function (l) { return l.r === 'loss'; })) value = 0;
+        if (lost(started)) value = 0;
         else if (legs.some(function (l) { return l.r === null; })) value = stake;
-        else value = stake * RETURN_MULT[wins];
+        else value = boost(stake * RETURN_MULT[wins]);
       }
     }
     if (ret !== null) value = ret;
     return { status: status, ret: ret, value: value, legs: legs, needsReview: needsReview, final: ret !== null };
   }
 
-  function maxReturn(type, stake, nLegs) {
-    return stake * RETURN_MULT[type === 'parlay' ? nLegs : 1];
+  function maxReturn(type, stake, nLegs, token) {
+    var v = stake * RETURN_MULT[type === 'parlay' ? nLegs : 1];
+    return token === 'boost' ? stake + (v - stake) * BOOST : v;
   }
 
   // bets: array of bets for ONE slate.
   function balance(slate, playerId, bets) {
-    return bets.reduce(function (left, b) { return b.playerId === playerId ? left - b.stake : left; }, slate.allotment);
+    return bets.reduce(function (left, b) { return b.playerId === playerId && !b.token ? left - b.stake : left; }, slate.allotment);
   }
 
   /* Standings for one slate, as a running win/loss figure.
@@ -143,7 +163,7 @@
       bets.forEach(function (b) {
         if (b.playerId !== p.id) return;
         var g = gradeBet(b, slate, live);
-        row.unbet -= b.stake;
+        if (!b.token) row.unbet -= b.stake;
         if (started) row.total -= b.stake;
         if (!g.final) row.inPlay += b.stake;
         else if (started) row.total += g.ret;
@@ -181,7 +201,7 @@
 
   // Returns an error message, or null if the bet is allowed.
   // skipLock: the admin may fix a bet after kickoff.
-  function validateBet(slate, playerId, legs, stake, bets, live, now, skipLock) {
+  function validateBet(slate, playerId, legs, stake, bets, live, now, skipLock, token) {
     var games = slate.games || {};
     if (!skipLock && slate.lockMode !== 'game' && slateStarted(slate, live, now)) return 'The first game has kicked off, so bets are locked for this round.';
     if (!legs.length) return 'Pick something first.';
@@ -196,6 +216,14 @@
       if (seen[k]) return 'You can\'t take both sides of the same line in one bet.';
       seen[k] = true;
     }
+    if (token) {
+      if (slate.tokens !== 'on' || TOKENS.indexOf(token) < 0) return 'This round has no bonus tokens.';
+      if (bets.some(function (b) { return b.playerId === playerId && b.token === token; })) return 'That token is already used this round.';
+      if (token === 'safety' && legs.length !== 3) return 'The Safety Net token is for a 3-leg parlay.';
+      if (token === 'mover' && legs.length !== 1) return 'The Line Mover token is for one straight bet.';
+      if (stake !== TOKEN_STAKE) return 'A token bet is exactly $' + TOKEN_STAKE.toLocaleString() + '.';
+      return null;
+    }
     if (!(stake > 0) || stake % 1000 !== 0) return 'Enter a bet amount.';
     if (stake < slate.minBet) return 'Minimum bet is $' + slate.minBet.toLocaleString() + '.';
     if (stake > balance(slate, playerId, bets)) return 'You don\'t have that much left.';
@@ -203,7 +231,7 @@
   }
 
   var Logic = {
-    RETURN_MULT: RETURN_MULT, fmtLine: fmtLine, score: score, isLocked: isLocked, slateStarted: slateStarted, gameClosed: gameClosed, hasLine: hasLine,
+    RETURN_MULT: RETURN_MULT, TOKEN_STAKE: TOKEN_STAKE, TOKENS: TOKENS, tokenGame: tokenGame, fmtLine: fmtLine, score: score, isLocked: isLocked, slateStarted: slateStarted, gameClosed: gameClosed, hasLine: hasLine,
     sideLine: sideLine, legLabel: legLabel, legResult: legResult, gradeBet: gradeBet, maxReturn: maxReturn,
     balance: balance, standings: standings, rooting: rooting, validateBet: validateBet
   };

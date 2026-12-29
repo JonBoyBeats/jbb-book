@@ -82,6 +82,39 @@ input:disabled { opacity: .55; }
 .pick.mine:disabled { opacity: .75; }
 .minekey { color: var(--green); }
 
+/* bonus tokens: three coins, one primary colour each */
+.c-boost { --tk: #ff4b3e; --tk2: #a3140c; --tkl: #ffb3ad; --tki: #fff; }
+.c-safety { --tk: #2f7bff; --tk2: #0f3fb0; --tkl: #b5d0ff; --tki: #fff; }
+.c-mover { --tk: #ffcc1f; --tk2: #b97f00; --tkl: #fff0b0; --tki: #3a2600; }
+.coin { display: inline-grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; position: relative; flex: none;
+  background: radial-gradient(circle at 32% 26%, var(--tkl) 0, var(--tk) 38%, var(--tk2) 100%);
+  box-shadow: inset 0 0 0 3px var(--tk2), inset 0 0 0 5px rgba(255,255,255,.35), inset 0 -6px 8px rgba(0,0,0,.25), 0 5px 0 var(--tk2), 0 9px 14px rgba(0,0,0,.5); }
+.coin::after { content: ''; position: absolute; inset: 8px; border-radius: 50%; border: 1.5px dashed rgba(255,255,255,.45); }
+.coin svg { width: 28px; height: 28px; fill: var(--tki); filter: drop-shadow(0 1px 0 rgba(0,0,0,.3)); position: relative; z-index: 1; }
+.coin svg .cut { fill: none; stroke: var(--tk2); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.coin.mini { width: 18px; height: 18px; box-shadow: inset 0 0 0 1.5px var(--tk2); vertical-align: -3px; margin-right: 5px; }
+.coin.mini::after { display: none; } .coin.mini svg { width: 11px; height: 11px; filter: none; }
+.tok-sub { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.toks { display: flex; gap: 8px; margin: 0 12px; }
+.tok { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px 10px; background: linear-gradient(180deg, color-mix(in srgb, var(--tk) 16%, var(--card)), var(--card)); border: 1.5px solid color-mix(in srgb, var(--tk) 55%, var(--line)); border-radius: 16px; color: var(--text); text-align: center; transition: transform .12s; }
+.tok b { font-size: 14px; margin-top: 8px; } .tok small { font-size: 11px; color: var(--muted); line-height: 1.25; }
+.tok.on { border-color: var(--tk); box-shadow: 0 0 0 2px var(--tk), 0 0 22px color-mix(in srgb, var(--tk) 55%, transparent); transform: translateY(-3px); }
+.tok.on .coin { animation: coinpop .5s; }
+@keyframes coinpop { 0% { transform: scale(1) rotateY(0); } 50% { transform: scale(1.15) rotateY(180deg); } 100% { transform: scale(1) rotateY(360deg); } }
+.tok.used { opacity: .38; filter: grayscale(1); }
+.tok-go { display: flex; align-items: center; gap: 4px; margin: 10px 12px 0; padding: 9px 12px; border-radius: 12px; font-size: 14px; font-weight: 600; border: 1px solid var(--tk); background: color-mix(in srgb, var(--tk) 14%, var(--card)); }
+.tok-tag { font-size: 11px; font-weight: 700; color: var(--tkl); border: 1px solid var(--tk); border-radius: 20px; padding: 1px 7px 1px 3px; white-space: nowrap; }
+.tok-tag .coin.mini { width: 14px; height: 14px; margin-right: 3px; vertical-align: -2px; } .tok-tag .coin.mini svg { width: 9px; height: 9px; }
+.slip.tokslip { border-color: var(--tk); } .slip.tokslip .slip-title { color: var(--tkl); }
+.st-name { display: inline-flex; align-items: center; }
+.tokstake { flex: 1; font-size: 14px; } .tokstake b { font-size: 20px; } .tokstake small { display: block; color: var(--muted); font-size: 12px; }
+.slip-leg.empty { border: 1px dashed var(--tk); border-radius: 8px; padding: 7px 10px; margin: 4px 0; color: var(--muted); font-size: 13px; }
+.slip-ret s { opacity: .6; } .slip-ret b { color: #fff; }
+.boosted { font-size: 11px; font-weight: 800; letter-spacing: .06em; color: #fff; background: #ff4b3e; border-radius: 5px; padding: 1px 6px; }
+.pick.moved { border-color: #ffcc1f; color: #ffe27a; line-height: 1.15; padding: 5px 0; }
+.pick.moved s { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+.pick.moved.on { color: #04210f; } .pick.moved.on s { color: #0c5a31; }
+
 /* compact bet rows on Picks */
 h3.sub { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 12px 6px; }
 .tixlist { padding: 2px 12px; }

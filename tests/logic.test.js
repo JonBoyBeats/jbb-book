@@ -152,4 +152,54 @@ assert.ok(/kicked off/.test(L.validateBet(rolling, 'p1', [leg('b', 'spread', 'ho
 assert.strictEqual(L.gameClosed(rolling, rolling.games.b, {}, afterA), false);
 assert.strictEqual(L.gameClosed(slate, slate.games.b, {}, afterA), true);
 
+// ---- bonus tokens ----
+const tk = JSON.parse(JSON.stringify(slate)); tk.tokens = 'on';
+const T = 200 * K;
+// A: IU 20, BYU 24 (BYU by 4, 44 pts).  B: IOWA 10, TENN 20 (TENN by 10, 30 pts).  C: BOIS 10, TEX 20 (TEX by 10, 30 pts).
+const fin3 = { 1: ev(20, 24, 'post'), 2: ev(10, 20, 'post'), 3: ev(10, 20, 'post') };
+const tb = (token, legs) => bet(legs.length > 1 ? 'parlay' : 'straight', T, legs, { token });
+// Boost: winnings 25% bigger. Straight wins 250 (returns 450); 3-leg wins 1500 (returns 1700); a loss is still 0.
+assert.strictEqual(L.gradeBet(tb('boost', [leg('a', 'spread', 'home')]), tk, fin3).ret, 450 * K);
+assert.strictEqual(L.gradeBet(tb('boost', [leg('a', 'spread', 'home'), leg('b', 'spread', 'home'), leg('c', 'spread', 'away')]), tk, fin3).ret, 1700 * K);
+assert.strictEqual(L.gradeBet(tb('boost', [leg('a', 'spread', 'away')]), tk, fin3).ret, 0);
+assert.strictEqual(L.maxReturn('parlay', T, 2, 'boost'), 950 * K);
+// Safety Net: all three hit pays the full 6 to 1; one miss pays as a 2-leg (3 to 1); two misses lose.
+const s3 = sides => tb('safety', [leg('a', 'spread', sides[0]), leg('b', 'spread', sides[1]), leg('c', 'spread', sides[2])]);
+assert.strictEqual(L.gradeBet(s3(['home', 'home', 'away']), tk, fin3).ret, 1400 * K);
+g = L.gradeBet(s3(['away', 'home', 'away']), tk, fin3);
+assert.deepStrictEqual([g.status, g.ret, g.needsReview], ['won', 800 * K, false]);
+assert.strictEqual(L.gradeBet(s3(['away', 'away', 'away']), tk, fin3).ret, 0);
+// with one leg lost and the others not played yet it is still alive; a second loss kills it at once
+assert.strictEqual(L.gradeBet(s3(['away', 'home', 'away']), tk, { 1: ev(20, 24, 'post') }).final, false);
+assert.strictEqual(L.gradeBet(s3(['away', 'away', 'away']), tk, { 1: ev(20, 24, 'post'), 2: ev(10, 20, 'post') }).ret, 0);
+// the same parlay without the token is dead after one loss
+assert.strictEqual(L.gradeBet(bet('parlay', T, s3(['away', 'home', 'away']).legs), tk, { 1: ev(20, 24, 'post') }).ret, 0);
+// Line Mover: spread moves 3 your way, total moves 6 your way
+assert.strictEqual(L.legLabel(leg('a', 'spread', 'away'), L.tokenGame('mover', leg('a', 'spread', 'away'), tk.games.a)), 'IU +4.5');
+assert.strictEqual(L.legLabel(leg('a', 'spread', 'home'), L.tokenGame('mover', leg('a', 'spread', 'home'), tk.games.a)), 'BYU +1.5');
+assert.strictEqual(L.legLabel(leg('a', 'total', 'over'), L.tokenGame('mover', leg('a', 'total', 'over'), tk.games.a)), 'Over 38.5');
+assert.strictEqual(L.legLabel(leg('a', 'total', 'under'), L.tokenGame('mover', leg('a', 'total', 'under'), tk.games.a)), 'Under 50.5');
+assert.strictEqual(L.gradeBet(tb('mover', [leg('a', 'spread', 'away')]), tk, fin3).ret, 400 * K); // IU +4.5, lost by 4: wins (loses at +1.5)
+assert.strictEqual(L.gradeBet(bet('straight', T, [leg('a', 'spread', 'away')]), tk, fin3).ret, 0);
+assert.strictEqual(L.gradeBet(tb('mover', [leg('c', 'spread', 'home')]), tk, fin3).ret, 0);       // TEX -15.5, won by 10: still loses
+assert.strictEqual(L.gradeBet(tb('mover', [leg('b', 'total', 'over')]), tk, fin3).ret, 0);        // Over 34, 30 points
+assert.strictEqual(L.gradeBet(tb('mover', [leg('b', 'total', 'under')]), tk, fin3).ret, 400 * K);
+assert.strictEqual(tk.games.a.spread, -1.5); // the real line is never changed
+// token bets don't touch the $1M, are one of each per round, and are exactly $200K
+const used = [tb('boost', [leg('a', 'spread', 'home')])];
+assert.strictEqual(L.balance(tk, 'p1', used), 1000 * K);
+const vt = (legs, stake, token, bets, sl) => L.validateBet(sl || tk, 'p1', legs, stake, bets || [], {}, now, false, token);
+assert.strictEqual(vt([leg('a', 'spread', 'home')], T, 'boost'), null);
+assert.strictEqual(vt([leg('a', 'spread', 'home')], T, 'boost', [bet('straight', 1000 * K, [leg('b', 'spread', 'home')])]), null); // even with the $1M all bet
+assert.ok(/already used/.test(vt([leg('b', 'spread', 'home')], T, 'boost', used)));
+assert.strictEqual(vt([leg('b', 'spread', 'home')], T, 'mover', used), null);
+assert.ok(/exactly/.test(vt([leg('a', 'spread', 'home')], 300 * K, 'boost')));
+assert.ok(/3-leg/.test(vt([leg('a', 'spread', 'home'), leg('b', 'spread', 'home')], T, 'safety')));
+assert.ok(/straight/.test(vt([leg('a', 'spread', 'home'), leg('b', 'spread', 'home')], T, 'mover')));
+assert.ok(/no bonus tokens/.test(vt([leg('a', 'spread', 'home')], T, 'boost', [], slate)));
+assert.ok(/kicked off/.test(L.validateBet(tk, 'p1', [leg('a', 'spread', 'home')], T, [], {}, Date.parse('2026-12-19T02:00:00Z'), false, 'boost')));
+// standings: a lost token is -200K, a boosted win is +250K, and unbet stays at the full $1M
+const stt = L.standings(tk, [{ id: 'p1', name: 'A' }], [tb('boost', [leg('a', 'spread', 'home')]), tb('mover', [leg('c', 'spread', 'home')])], fin3, Date.parse('2026-12-21T00:00:00Z'))[0];
+assert.deepStrictEqual([stt.total, stt.unbet], [50 * K, 1000 * K]);
+
 console.log('All rule checks passed.');

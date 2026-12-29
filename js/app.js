@@ -198,8 +198,10 @@
 
   function pickBtn(g, market, side, locked, held) {
     var has = L.hasLine(g, market);
-    var label = !has ? '—' : market === 'total' ? (side === 'over' ? 'O ' : 'U ') + g.total : L.fmtLine(L.sideLine({ market: market, side: side }, g));
-    return '<button class="pick' + (inSlip(g.id, market, side) ? ' on' : held && held[g.id + '|' + market + '|' + side] ? ' mine' : '') + '"' + (locked || !has ? ' disabled' : '') +
+    var text = function (x) { return market === 'total' ? (side === 'over' ? 'O ' : 'U ') + x.total : L.fmtLine(L.sideLine({ market: market, side: side }, x)); };
+    var moved = ui.token === 'mover' && has && !locked;
+    var label = !has ? '—' : moved ? '<s>' + text(g) + '</s>' + text(L.tokenGame('mover', { market: market, side: side }, g)) : text(g);
+    return '<button class="pick' + (moved ? ' moved' : '') + (inSlip(g.id, market, side) ? ' on' : held && held[g.id + '|' + market + '|' + side] ? ' mine' : '') + '"' + (locked || !has ? ' disabled' : '') +
       ' data-act="pick" data-g="' + g.id + '" data-m="' + market + '" data-s="' + side + '">' + label + '</button>';
   }
 
@@ -209,9 +211,20 @@
     return b && b.slateId === sid && b.playerId === me() ? Object.assign({ id: ui.editId }, b) : null;
   }
   function betLocked(b, slate) { return b.legs.some(function (l) { return closed(slate, (slate.games || {})[l.gameId]); }); }
-  function legsText(legs, slate) {
+  var TOKEN = {
+    boost: { name: 'Boost', what: 'Any bet. Winnings 25% bigger.', go: 'Boost is on. Tap any pick, or 2 or 3 for a parlay. Your winnings get 25% added.',
+      svg: '<path d="M13.5 2 4.5 13.5h5.2L8.5 22l9-11.5h-5.2z"/>' },
+    safety: { name: 'Safety Net', what: '3-leg parlay. Miss one, still get paid.', go: 'Safety Net is on. Tap 3 picks for a parlay. Miss one and it still pays as a 2-leg.',
+      svg: '<path d="M12 2 4 5v6.2c0 5 3.4 9.2 8 10.8 4.6-1.6 8-5.800 8-10.8V5z"/><path class="cut" d="m8.300 12 2.700 2.700 4.800-5.400"/>' },
+    mover: { name: 'Line Mover', what: 'Spread moves 3 or total moves 6, your way.', go: 'Line Mover is on. Every line below is moved your way: spreads by 3, totals by 6. Tap one.',
+      svg: '<path d="M7.500 6.500 2 12l5.500 5.500v-3.700h9v3.700L22 12l-5.500-5.500v3.700h-9z"/>' }
+  };
+  function coin(t, cls) { return '<span class="coin c-' + t + (cls ? ' ' + cls : '') + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + TOKEN[t].svg + '</svg></span>'; }
+  function tokenTag(t) { return TOKEN[t] ? '<span class="tok-tag c-' + t + '">' + coin(t, 'mini') + TOKEN[t].name + '</span> ' : ''; }
+
+  function legsText(legs, slate, token) {
     return legs.map(function (l) {
-      var g = (slate.games || {})[l.gameId];
+      var g = L.tokenGame(token, l, (slate.games || {})[l.gameId]);
       if (!g) return '<span class="muted">Game removed</span>';
       return '<b>' + esc(L.legLabel(l, g)) + '</b>' + (l.market === 'total' ? ' <span class="muted">' + esc(g.awayAbbr + '@' + g.homeAbbr) + '</span>' : '');
     }).join(' <span class="muted">+</span> ');
@@ -226,8 +239,8 @@
     else if (grade.status === 'live') pill = '<span class="pill ' + (grade.value > bet.stake ? 'won">Winning' : grade.value < bet.stake ? 'lost">Losing' : '">Live') + '</span>';
     else pill = '';
     var h = '<div class="tix' + (grade.final ? ' done' : '') + (ui.editId === bet.id ? ' editing' : '') + '"><div class="tix-main"><div>' +
-      (n > 1 ? '<span class="ptag">' + n + '-leg parlay</span> ' : '') + legsText(bet.legs, slate) + '</div>' +
-      '<div class="muted small">' + money(bet.stake) + (grade.final ? '' : ' to win ' + money(L.maxReturn(bet.type, bet.stake, n) - bet.stake)) +
+      tokenTag(bet.token) + (n > 1 ? '<span class="ptag">' + n + '-leg parlay</span> ' : '') + legsText(bet.legs, slate, bet.token) + '</div>' +
+      '<div class="muted small">' + money(bet.stake) + (grade.final ? '' : ' to win ' + money(L.maxReturn(bet.type, bet.stake, n, bet.token) - bet.stake)) +
       (bet.adminEdit ? ' · ✎ ' + (bet.adminEdit.action === 'added' ? 'added' : 'edited') + ' by admin' : '') + '</div>' +
       (grade.needsReview ? '<div class="flag">⚑ A leg pushed, so this pays as a smaller bet (' + money(grade.ret) + '). Waiting on Jon to confirm.</div>' : '') + '</div>' + pill;
     if (!grade.final && !betLocked(bet, slate, now)) {
@@ -263,6 +276,14 @@
     // Finished games drop off the board. Their results are in the Finished list above.
     var gs = games(slate).filter(function (g) { return L.score(g, live).state !== 'post'; });
     var anyOpen = gs.some(function (g) { return !closed(slate, g); });
+    if (slate.tokens === 'on' && anyOpen) {
+      h += '<h2>Bonus tokens <span class="tok-sub">3 extra ' + money(L.TOKEN_STAKE) + ' bets, on top of your ' + money(slate.allotment) + '</span></h2><div class="toks">' + L.TOKENS.map(function (t) {
+        var used = all.some(function (b) { return b.playerId === me() && b.token === t && !(ed && ed.id === b.id); });
+        return '<button class="tok c-' + t + (ui.token === t ? ' on' : '') + (used ? ' used' : '') + '" data-act="token" data-t="' + t + '"' + (used ? ' disabled' : '') + '>' +
+          coin(t) + '<b>' + TOKEN[t].name + '</b><small>' + (used ? 'Used' : TOKEN[t].what) + '</small></button>';
+      }).join('') + '</div>' + (ui.token ? '<div class="tok-go c-' + ui.token + '">' + coin(ui.token, 'mini') + '<span>' + TOKEN[ui.token].go + '</span></div>'
+        : '<p class="hint">Tap a token, then make the pick. Each one is its own ' + money(L.TOKEN_STAKE) + ' bet and a token you never use costs nothing.</p>');
+    }
     h += '<h2>Games</h2>';
     if (!gs.length) h += '<p class="muted pad">' + (games(slate).length ? 'Every game on this slate is finished.' : 'No games on this slate yet.') + '</p>';
     h += gs.map(function (g) {
@@ -275,7 +296,7 @@
     }).join('');
     if (anyOpen) h += '<p class="hint">Tap one line for a straight bet (even money). Tap 2 or 3 for a parlay (2 legs pays 3 to 1, 3 legs pays 6 to 1). <b>' + (byGame(slate) ? 'Each game locks at its own kickoff.' : 'All bets lock when the first game kicks off' + (gs[0].kickoff ? ', ' + when(gs[0].kickoff) : '') + '.') + '</b>' +
       (open.length ? ' <span class="minekey">●</span> marks a line you already have.' : '') + '</p>';
-    if (ui.slip.length || ed) h += slipHtml(slate, bal, ed);
+    if (ui.slip.length || ed || ui.token) h += slipHtml(slate, bal, ed);
     return h;
   }
 
@@ -288,17 +309,36 @@
     return 'Bet ' + money(st) + ' to win ' + money(ret - st) + ' · returns ' + money(ret);
   }
 
+  // The payout line of a token bet.
+  function tokenRetHtml() {
+    var t = ui.token, st = L.TOKEN_STAKE, n = ui.slip.length, type = n > 1 ? 'parlay' : 'straight';
+    if (t === 'safety') {
+      if (n < 3) return 'Pick ' + (3 - n) + ' more to finish the parlay';
+      return 'All 3 hit: win <b>' + money(L.maxReturn('parlay', st, 3) - st) + '</b> · Miss one: still win <b>' + money(L.maxReturn('parlay', st, 2) - st) + '</b>';
+    }
+    if (!n) return 'Tap a line on the board';
+    var win = L.maxReturn(type, st, n) - st;
+    if (t === 'boost') return 'Bet ' + money(st) + ' to win <s>' + money(win) + '</s> <b>' + money(L.maxReturn(type, st, n, 'boost') - st) + '</b> <span class="boosted">BOOSTED</span>';
+    return 'Bet ' + money(st) + ' to win <b>' + money(win) + '</b> at the moved line';
+  }
+
   function slipHtml(slate, bal, ed) {
-    var n = ui.slip.length;
+    var n = ui.slip.length, t = ui.token;
     var title = !n ? 'Tap a line to put on this bet' : n === 1 ? 'Straight bet · even money' : n + '-leg parlay · pays ' + (n === 2 ? '3' : '6') + ' to 1';
-    var h = '<div class="slip-space"></div><div class="slip' + (ed ? ' editing' : '') + '"><div class="slip-title">' + (ed && n ? 'Editing · ' + (n === 1 ? 'straight bet' : n + '-leg parlay') : title) +
+    if (t) title = TOKEN[t].name + (t === 'safety' ? ' · 3-leg parlay' : t === 'mover' ? ' · straight bet' : n > 1 ? ' · ' + n + '-leg parlay' : ' · straight bet');
+    else if (ed && n) title = 'Editing · ' + (n === 1 ? 'straight bet' : n + '-leg parlay');
+    var h = '<div class="slip-space"></div><div class="slip' + (ed ? ' editing' : '') + (t ? ' tokslip c-' + t : '') + '"><div class="slip-title"><span class="st-name">' + (t ? coin(t, 'mini') : '') + title + '</span>' +
       '<span>' + (ed ? '<button class="link danger" data-act="cancelBet" data-id="' + ed.id + '">Remove bet</button>' : '') +
       '<button class="link" data-act="slipClear">' + (ed ? 'Undo' : 'Clear') + '</button></span></div>';
     h += ui.slip.map(function (l, i) {
-      var g = slate.games[l.gameId];
-      return '<div class="slip-leg"><span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' + esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></span>' +
+      var g0 = slate.games[l.gameId], g = L.tokenGame(t, l, g0);
+      return '<div class="slip-leg"><span>' + (t === 'mover' ? '<s class="muted">' + esc(L.legLabel(l, g0)) + '</s> ' : '') + '<b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' + esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></span>' +
         '<button class="x" data-act="slipRemove" data-i="' + i + '" aria-label="Remove">×</button></div>';
     }).join('');
+    if (t === 'safety') for (var k = n; k < 3; k++) h += '<div class="slip-leg empty">Pick ' + (k + 1) + ' of 3 · tap a line on the board</div>';
+    if (t) return h + '<div class="stake"><span class="tokstake"><b>' + full(L.TOKEN_STAKE) + '</b> bonus bet<small>Set for you. Not from your ' + money(slate.allotment) + '.</small></span>' +
+      '<button class="btn primary" data-act="place">' + (ed ? 'Save changes' : 'Place bet') + '</button></div>' +
+      '<div class="slip-ret" id="slipRet">' + tokenRetHtml() + '</div></div>';
     h += '<div class="stake"><span class="dollar">$</span><input id="stake" type="text" inputmode="numeric" placeholder="0" value="' + esc(ui.stake) + '"><span class="k">,000</span>' +
       '<button class="btn primary" data-act="place">' + (ed ? 'Save changes' : 'Place bet') + '</button></div>';
     h += '<div class="chips"><button data-act="stake" data-v="min">Min</button><button data-act="stake" data-v="50">+50K</button>' +
@@ -320,13 +360,13 @@
     else if (grade.status === 'live') pill = '<span class="pill ' + (grade.value > bet.stake ? 'won">Winning' : grade.value < bet.stake ? 'lost">Losing' : '">Live') + '</span>';
     else pill = '<span class="pill">Open</span>';
     var h = '<div class="card bet"><div class="bet-head"><span>' + (opts.who ? '<b>' + esc(playerName(bet.playerId)) + '</b> · ' : '') + kind + ' · ' + money(bet.stake) +
-      (grade.final ? '' : ' <span class="muted">to return ' + money(L.maxReturn(bet.type, bet.stake, n)) + '</span>') + '</span>' + pill + '</div>';
+      (grade.final ? '' : ' <span class="muted">to return ' + money(L.maxReturn(bet.type, bet.stake, n, bet.token)) + '</span>') + (bet.token ? ' ' + tokenTag(bet.token) : '') + '</span>' + pill + '</div>';
     h += grade.legs.map(function (l) {
       var g = (slate.games || {})[l.gameId];
       if (!g) return '<div class="leg muted">Game removed</div>';
       if (!closed(slate, g) && !opts.admin && bet.playerId !== me()) return '<div class="leg muted"><span class="ico">🔒</span>Hidden until ' + (byGame(slate) ? 'kickoff' : 'the first kickoff') + '</div>';
       var cls = l.r ? (l.state === 'post' ? l.r : l.r + ' trending') : '';
-      return '<div class="leg ' + cls + '"><span class="ico">' + (l.r ? ICON[l.r] : '•') + '</span><b>' + esc(L.legLabel(l, g)) + '</b> <span class="muted">' +
+      return '<div class="leg ' + cls + '"><span class="ico">' + (l.r ? ICON[l.r] : '•') + '</span><b>' + esc(L.legLabel(l, L.tokenGame(bet.token, l, g))) + '</b> <span class="muted">' +
         esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</span></div>';
     }).join('');
     if (bet.adminEdit) h += '<div class="adminmark">✎ ' + (bet.adminEdit.action === 'added' ? 'Added' : 'Edited') + ' by admin · ' + stamp(bet.adminEdit.at) + '</div>';
@@ -515,8 +555,8 @@
 
   // "Straight $200K: BYU -1.5" — one line describing a bet.
   function betText(b, slate) {
-    return (b.type === 'parlay' ? b.legs.length + '-leg parlay ' : 'Straight ') + money(b.stake) + ': ' + b.legs.map(function (l) {
-      var g = (slate.games || {})[l.gameId];
+    return (TOKEN[b.token] ? TOKEN[b.token].name + ' token · ' : '') + (b.type === 'parlay' ? b.legs.length + '-leg parlay ' : 'Straight ') + money(b.stake) + ': ' + b.legs.map(function (l) {
+      var g = L.tokenGame(b.token, l, (slate.games || {})[l.gameId]);
       return g ? L.legLabel(l, g) + (l.market === 'total' ? ' ' + g.awayAbbr + '@' + g.homeAbbr : '') : 'removed game';
     }).join(' + ');
   }
@@ -530,7 +570,9 @@
     var h = '<div class="card betform" id="betForm"><h2>' + (f.id ? 'Edit bet for ' + esc(playerName(f.playerId)) : 'Add a bet for a player') + '</h2><div class="formrow">' +
       '<label>Player<select id="bfPlayer" data-bf="playerId"' + (f.id ? ' disabled' : '') + '><option value="">Pick a player…</option>' + players().map(function (pl) {
         return '<option value="' + pl.id + '"' + (f.playerId === pl.id ? ' selected' : '') + '>' + esc(pl.name) + '</option>'; }).join('') + '</select></label>' +
-      '<label>Bet amount (in $ thousands)<input id="bfStake" type="text" inputmode="numeric" data-bf="stake" value="' + esc(f.stake) + '"></label></div>' +
+      '<label>Bet amount (in $ thousands)<input id="bfStake" type="text" inputmode="numeric" data-bf="stake" value="' + esc(f.stake) + '"></label>' +
+      (slate.tokens === 'on' ? '<label>Bonus token<select id="bfToken" data-bf="token"><option value="">None (normal bet)</option>' + L.TOKENS.map(function (t) {
+        return '<option value="' + t + '"' + (f.token === t ? ' selected' : '') + '>' + TOKEN[t].name + ' token (' + money(L.TOKEN_STAKE) + ')</option>'; }).join('') + '</select></label>' : '') + '</div>' +
       (left != null ? '<p class="hint">' + esc(playerName(f.playerId)) + ' has ' + money(left) + ' to bet' + (f.id ? ' (not counting this bet)' : '') + '. Minimum bet ' + money(slate.minBet) + '.</p>' : '');
     h += f.legs.map(function (l, i) {
       var g = slate.games[l.g];
@@ -556,6 +598,8 @@
       '<label>Minimum bet (in $ thousands)' + field(p + 'minBet', 'k', slate.minBet, 'inputmode="numeric"') + '</label>' +
       '<label>Bets lock<select id="f_lockMode" data-set="' + p + 'lockMode" data-type="text">' +
       [['round', 'All at the first kickoff'], ['game', 'Game by game']].map(function (v) { return '<option value="' + v[0] + '"' + ((slate.lockMode || 'round') === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label>Bonus tokens<select id="f_tokens" data-set="' + p + 'tokens" data-type="text">' +
+      [['off', 'Off'], ['on', 'On: 3 tokens, ' + money(L.TOKEN_STAKE) + ' each']].map(function (v) { return '<option value="' + v[0] + '"' + ((slate.tokens || 'off') === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label>' +
       '<label>Default league<select id="f_league" data-set="' + p + 'league" data-type="text">' +
       [['college-football', 'College football'], ['nfl', 'NFL']].map(function (v) { return '<option value="' + v[0] + '"' + (slate.league === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label></div>';
 
@@ -695,12 +739,16 @@
       session.admin = true; saveSession();
     },
     adminLogout: function () { delete session.admin; saveSession(); },
-    pool: function (el) { ui.poolId = el.dataset.id; ui.slateId = null; ui.slip = []; ui.editId = null; },
+    pool: function (el) { ui.poolId = el.dataset.id; ui.slateId = null; ui.slip = []; ui.editId = null; ui.token = null; },
     toggle: function (el) { ui.open[el.dataset.k] = !ui.open[el.dataset.k]; },
     refresh: function () { refreshScores(); toast('Refreshing scores…'); },
 
     pick: function (el) {
       var leg = { gameId: el.dataset.g, market: el.dataset.m, side: el.dataset.s };
+      if (ui.token === 'mover') { // one straight bet: a new tap replaces the pick
+        ui.slip = inSlip(leg.gameId, leg.market, leg.side) ? [] : [leg];
+        return;
+      }
       var same = ui.slip.filter(function (l) { return l.gameId === leg.gameId && l.market === leg.market; })[0];
       if (same) {
         ui.slip.splice(ui.slip.indexOf(same), 1);
@@ -709,11 +757,15 @@
       ui.slip.push(leg);
     },
     slipRemove: function (el) { ui.slip.splice(+el.dataset.i, 1); },
-    slipClear: function () { ui.slip = []; ui.stake = ''; ui.editId = null; },
+    slipClear: function () { ui.slip = []; ui.stake = ''; ui.editId = null; ui.token = null; },
+    token: function (el) {
+      if (ui.editId) return toast('Finish or undo the bet you are editing first.');
+      ui.token = ui.token === el.dataset.t ? null : el.dataset.t; ui.slip = []; ui.stake = '';
+    },
     editBet: function (el) {
       var b = (D().bets || {})[el.dataset.id]; if (!b) return;
       if (betLocked(b, D().slates[b.slateId])) return toast('Too late, a game in this bet has kicked off.');
-      ui.editId = el.dataset.id; ui.stake = String(b.stake / 1000);
+      ui.editId = el.dataset.id; ui.stake = String(b.stake / 1000); ui.token = b.token || null;
       ui.slip = b.legs.map(function (l) { return { gameId: l.gameId, market: l.market, side: l.side }; });
     },
     stake: function (el) {
@@ -724,17 +776,18 @@
       ui.stake = String(Math.max(0, Math.min(next, bal / 1000)));
     },
     place: function () {
-      var sid = curSlateId(), slate = D().slates[sid], stake = stakeDollars(), ed = editing(sid);
-      if (ed && betLocked(ed, slate)) { ui.slip = []; ui.stake = ''; ui.editId = null; toast('Too late, a game in this bet has kicked off. Your bet stays as it was.'); return; }
-      var err = L.validateBet(slate, me(), ui.slip, stake, betsOf(sid).filter(function (b) { return !ed || b.id !== ed.id; }), live, Date.now());
+      var sid = curSlateId(), slate = D().slates[sid], stake = ui.token ? L.TOKEN_STAKE : stakeDollars(), ed = editing(sid);
+      if (ed && betLocked(ed, slate)) { ui.slip = []; ui.stake = ''; ui.editId = null; ui.token = null; toast('Too late, a game in this bet has kicked off. Your bet stays as it was.'); return; }
+      var err = L.validateBet(slate, me(), ui.slip, stake, betsOf(sid).filter(function (b) { return !ed || b.id !== ed.id; }), live, Date.now(), false, ui.token);
       if (err) return toast(err);
       var bet = {
         slateId: sid, playerId: me(), type: ui.slip.length > 1 ? 'parlay' : 'straight', stake: stake,
         legs: ui.slip.map(function (l) { return { gameId: l.gameId, market: l.market, side: l.side }; }), placedAt: ed ? ed.placedAt : Date.now()
       };
       if (ed) bet.editedAt = Date.now();
+      if (ui.token) bet.token = ui.token;
       Store.set('bets/' + (ed ? ed.id : Store.newId()), bet);
-      ui.slip = []; ui.stake = ''; ui.editId = null;
+      ui.slip = []; ui.stake = ''; ui.editId = null; ui.token = null;
       toast(ed ? 'Bet changed.' : 'Bet placed. Good luck.');
     },
     cancelBet: function (el) {
@@ -743,7 +796,7 @@
       if (betLocked(b, slate)) return toast('Too late, betting on this has closed.');
       if (!confirm('Remove this bet and get your ' + money(b.stake) + ' back?')) return false;
       Store.remove('bets/' + el.dataset.id);
-      if (ui.editId === el.dataset.id) { ui.slip = []; ui.stake = ''; ui.editId = null; }
+      if (ui.editId === el.dataset.id) { ui.slip = []; ui.stake = ''; ui.editId = null; ui.token = null; }
     },
 
     // --- admin ---
@@ -842,7 +895,7 @@
     betFormCancel: function () { ui.betForm = null; },
     betFormEdit: function (el) {
       var b = D().bets[el.dataset.id], f = blankBetForm();
-      f.id = el.dataset.id; f.playerId = b.playerId; f.stake = String(b.stake / 1000);
+      f.id = el.dataset.id; f.playerId = b.playerId; f.stake = String(b.stake / 1000); f.token = b.token || '';
       b.legs.forEach(function (l, i) { f.legs[i] = { g: l.gameId, p: l.market + '|' + l.side }; });
       ui.betForm = f;
       setTimeout(function () { var el2 = document.getElementById('betForm'); if (el2) el2.scrollIntoView({ block: 'center' }); }, 50);
@@ -854,11 +907,12 @@
       if (f.legs.some(function (l) { return l.g && !l.p; })) return toast('Choose a side for each game.');
       var legs = f.legs.filter(function (l) { return l.g && l.p; }).map(function (l) { return { gameId: l.g, market: l.p.split('|')[0], side: l.p.split('|')[1] }; });
       var stake = Math.round((parseFloat(f.stake) || 0) * 1000);
-      var err = L.validateBet(slate, f.playerId, legs, stake, betsOf(sid).filter(function (b) { return b.id !== f.id; }), live, Date.now(), true);
+      var err = L.validateBet(slate, f.playerId, legs, stake, betsOf(sid).filter(function (b) { return b.id !== f.id; }), live, Date.now(), true, f.token || null);
       if (err) return toast(err);
       var before = f.id ? JSON.parse(JSON.stringify(D().bets[f.id])) : null, at = Date.now(), id = f.id || Store.newId();
       var after = { slateId: sid, playerId: f.playerId, type: legs.length > 1 ? 'parlay' : 'straight', stake: stake, legs: legs,
         placedAt: before ? before.placedAt : at, adminEdit: { at: at, action: before ? 'edited' : 'added' } };
+      if (f.token) after.token = f.token;
       Store.set('bets/' + id, after);
       logAdmin(before ? 'edit' : 'create', id, before, after);
       ui.betForm = null;
@@ -891,7 +945,7 @@
       if (leg) { leg[k[0]] = el.value; if (k[0] === 'g') leg.p = ''; } else ui.betForm[k] = el.value;
       return scheduleRender();
     }
-    if (el.dataset.ui) { ui[el.dataset.ui] = el.value; ui.slip = []; ui.espn = null; return scheduleRender(); }
+    if (el.dataset.ui) { ui[el.dataset.ui] = el.value; ui.slip = []; ui.token = null; ui.editId = null; ui.espn = null; return scheduleRender(); }
     var path = el.dataset.set;
     if (!path) return;
     var v, raw = el.value.trim();
