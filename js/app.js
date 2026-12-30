@@ -145,7 +145,7 @@
       '<button class="who" data-act="logout">' + esc(playerName(me())) + ' ▾</button></header>';
     h += '<div class="poolbar">' + ps.map(function (p) {
       return '<button class="chip' + (p.id === pid ? ' on' : '') + '" data-act="pool" data-id="' + p.id + '">' + esc(p.name) + '</button>';
-    }).join('') + '</div>';
+    }).join('') + (session.admin ? '<button class="chip adminchip' + (ui.tab === 'madmin' ? ' on' : '') + '" data-act="tab" data-tab="' + (ui.tab === 'madmin' ? 'picks' : 'madmin') + '">⚙ Admin</button>' : '') + '</div>';
     if (sl.length > 1) {
       h += '<div class="slatebar"><select id="slateSel" data-ui="slateId">' + sl.map(function (s) {
         return '<option value="' + s.id + '"' + (s.id === sid ? ' selected' : '') + '>' + esc(s.name) + '</option>';
@@ -161,9 +161,10 @@
     if (ui.tab === 'live' && hasHist && ui.hist) h += historyView(pid);
     else if (!slate) h += '<p class="muted pad">Nothing on the board yet. Jon is setting it up.</p>';
     else if (ui.tab === 'live') h += liveView(sid, slate, pid);
+    else if (ui.tab === 'madmin' && session.admin) h += quickAdmin(sid, slate);
     else if (ui.tab === 'root') h += rootView(sid, slate);
     else h += picksView(sid, slate);
-    h += SPONSOR + '</main>';
+    h += SPONSOR + (session.admin ? '' : '<button class="link adminlink" data-act="tab" data-tab="admin">Admin</button>') + '</main>';
 
     h += '<nav class="tabs">' + [['picks', 'Picks'], ['root', 'Rooting'], ['live', 'Standings']].map(function (t) {
       return '<button class="' + (ui.tab === t[0] ? 'on' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + t[1] + '</button>';
@@ -588,6 +589,63 @@
     return h + '<div class="arow"><span><button class="btn primary" data-act="betFormSave">' + (f.id ? 'Save changes' : 'Add bet') + '</button> <button class="btn" data-act="betFormCancel">Cancel</button></span></div></div>';
   }
 
+  // Find games on ESPN and add them to the slate.
+  function espnFinder(slate) {
+    var h = '';
+    var today = toLocalInput(new Date().toISOString()).slice(0, 10), week = toLocalInput(new Date(Date.now() + 6 * 864e5).toISOString()).slice(0, 10);
+    h += '<h3>Add games</h3><div class="formrow"><label>From<input id="espnFrom" type="date" value="' + ((ui.espn || {}).from || today) + '"></label>' +
+      '<label>To<input id="espnTo" type="date" value="' + ((ui.espn || {}).to || week) + '"></label>' +
+      '<label>League<select id="espnLeague">' + [['college-football', 'College football'], ['nfl', 'NFL']].map(function (v) {
+        return '<option value="' + v[0] + '"' + (((ui.espn || {}).league || slate.league) === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label>' +
+      '<button class="btn" data-act="espnFind">Find games on ESPN</button></div>';
+    if (ui.espn && ui.espn.msg) h += '<p class="muted">' + esc(ui.espn.msg) + '</p>';
+    if (ui.espn && ui.espn.events) {
+      h += '<div class="espnlist">' + ui.espn.events.map(function (e, i) {
+        var have = !!(slate.games || {})['g' + e.espnId];
+        return '<div class="arow"><span><b>' + esc(e.awayName + ' @ ' + e.homeName) + '</b> · ' + when(e.kickoff, true) + (e.note ? ' <span class="muted">· ' + esc(e.note) + '</span>' : '') + '</span>' +
+          (have ? '<span class="tag final">On the slate</span>' : '<button class="btn" data-act="espnAdd" data-i="' + i + '">Add</button>') + '</div>';
+      }).join('') + '</div>';
+    }
+    return h;
+  }
+
+  // The quick admin screen inside the app: pick games, set and lock the lines, see who still has to bet.
+  function quickAdmin(sid, slate) {
+    var p = 'slates/' + sid + '/', locked = !!slate.linesLocked, dis = locked ? 'disabled' : '', gs = games(slate), bets = betsOf(sid);
+    var h = '<div class="qa"><h2>Admin · ' + esc(slate.name) + '</h2><p class="hint">Pick the round in the dropdown above. Changes save as you make them.</p>';
+    h += '<div class="lockbox ' + (locked ? 'ok' : 'warn') + '"><span>' + (locked ? '🔒 <b>Lines are LOCKED.</b> Unlock to change a number.' : '⚠️ <b>Lines are NOT locked.</b>') + '</span>' +
+      '<button class="btn ' + (locked ? '' : 'primary') + '" data-act="toggleLock">' + (locked ? 'Unlock lines' : 'Lock all lines') + '</button></div>';
+
+    h += '<h2>Lines</h2><p class="hint">The spread is the <b>home team\'s</b> line (the second team): −6.5 means the home team is favored by 6.5.</p>';
+    h += gs.map(function (g) {
+      var gp = p + 'games/' + g.id + '/';
+      return '<div class="card qa-game"><div class="g-head"><span><b>' + esc(g.awayAbbr + ' @ ' + g.homeAbbr) + '</b> · ' + when(g.kickoff) + '</span>' +
+        '<button class="link danger" data-act="delGame" data-id="' + g.id + '">Remove</button></div><div class="qa-lines">' +
+        '<label>' + esc(g.homeAbbr) + ' spread' + field(gp + 'spread', 'num', g.spread, 'class="num" inputmode="text" placeholder="-6.5" ' + dis) + '</label>' +
+        '<label>Total' + field(gp + 'total', 'num', g.total, 'class="num" inputmode="decimal" placeholder="51.5" ' + dis) + '</label>' +
+        '<span class="muted small">' + (L.hasLine(g, 'spread') ? esc(L.legLabel({ market: 'spread', side: 'away' }, g) + ' / ' + L.legLabel({ market: 'spread', side: 'home' }, g)) : 'no spread yet') + '</span></div></div>';
+    }).join('') || '<p class="muted pad">No games on this round yet. Add some below.</p>';
+    if (!locked && gs.length) h += '<div class="arow"><button class="btn" data-act="fillLines">Fill empty lines with ESPN\'s numbers</button></div>';
+
+    h += '<div class="card">' + espnFinder(slate) + '</div>';
+
+    var by = {}, tk = {};
+    bets.forEach(function (b) { if (b.token) tk[b.playerId] = (tk[b.playerId] || 0) + 1; else by[b.playerId] = (by[b.playerId] || 0) + b.stake; (by[b.playerId] = by[b.playerId] || 0); });
+    var ps = players(), none = ps.filter(function (x) { return !(x.id in by); }), part = ps.filter(function (x) { return (x.id in by) && by[x.id] < slate.allotment; }),
+      done = ps.filter(function (x) { return by[x.id] >= slate.allotment; });
+    var tokNote = function (x) { return slate.tokens === 'on' ? ' <span class="muted small">· ' + (tk[x.id] || 0) + ' of 3 tokens</span>' : ''; };
+    var list = function (title, cls, arr2, extra) {
+      return '<div class="qa-who"><b class="' + cls + '">' + title + ' (' + arr2.length + ')</b>' + (arr2.map(function (x) {
+        return '<div class="rd-row"><span>' + esc(x.name) + tokNote(x) + '</span><span>' + extra(x) + '</span></div>'; }).join('') || '<div class="rd-row muted">Nobody</div>') + '</div>';
+    };
+    h += '<h2>Who has picked</h2><div class="card stand">' +
+      list('No picks yet', 'down', none, function () { return money(slate.allotment) + ' left'; }) +
+      list('Started, money left', 'gold', part, function (x) { return money(slate.allotment - by[x.id]) + ' left'; }) +
+      list('All in', 'up', done, function () { return '✓'; }) + '</div>';
+    h += '<div class="arow"><button class="link" data-act="tab" data-tab="admin">Open the full admin page →</button></div>';
+    return h + '</div>';
+  }
+
   function slateEditor(sid, slate) {
     var p = 'slates/' + sid + '/', locked = !!slate.linesLocked, dis = locked ? 'disabled' : '';
     var gs = games(slate), bets = betsOf(sid);
@@ -627,21 +685,7 @@
     h += '</tbody></table></div>';
     if (!locked) h += '<button class="btn" data-act="fillLines">Fill empty lines with ESPN\'s current numbers</button>';
 
-    // Add games
-    var today = toLocalInput(new Date().toISOString()).slice(0, 10), week = toLocalInput(new Date(Date.now() + 6 * 864e5).toISOString()).slice(0, 10);
-    h += '<h3>Add games</h3><div class="formrow"><label>From<input id="espnFrom" type="date" value="' + ((ui.espn || {}).from || today) + '"></label>' +
-      '<label>To<input id="espnTo" type="date" value="' + ((ui.espn || {}).to || week) + '"></label>' +
-      '<label>League<select id="espnLeague">' + [['college-football', 'College football'], ['nfl', 'NFL']].map(function (v) {
-        return '<option value="' + v[0] + '"' + (((ui.espn || {}).league || slate.league) === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></label>' +
-      '<button class="btn" data-act="espnFind">Find games on ESPN</button></div>';
-    if (ui.espn && ui.espn.msg) h += '<p class="muted">' + esc(ui.espn.msg) + '</p>';
-    if (ui.espn && ui.espn.events) {
-      h += '<div class="espnlist">' + ui.espn.events.map(function (e, i) {
-        var have = !!(slate.games || {})['g' + e.espnId];
-        return '<div class="arow"><span><b>' + esc(e.awayName + ' @ ' + e.homeName) + '</b> · ' + when(e.kickoff, true) + (e.note ? ' <span class="muted">· ' + esc(e.note) + '</span>' : '') + '</span>' +
-          (have ? '<span class="tag final">On the slate</span>' : '<button class="btn" data-act="espnAdd" data-i="' + i + '">Add</button>') + '</div>';
-      }).join('') + '</div>';
-    }
+    h += espnFinder(slate);
     h += '<details><summary>Add a game by hand (no ESPN scores)</summary><div class="formrow">' +
       '<label>Away team<input id="mgAway" type="text"></label><label>Short<input id="mgAwayAb" type="text" class="num" placeholder="TEX"></label>' +
       '<label>Home team<input id="mgHome" type="text"></label><label>Short<input id="mgHomeAb" type="text" class="num" placeholder="OSU"></label>' +
@@ -737,6 +781,7 @@
     adminLogin: function () {
       if (val('adminPw') !== String(D().settings.adminPassword)) return toast('Wrong password.');
       session.admin = true; saveSession();
+      if (me() && window.innerWidth < 700) { ui.tab = 'madmin'; history.replaceState(null, '', location.pathname + location.search); }
     },
     adminLogout: function () { delete session.admin; saveSession(); },
     pool: function (el) { ui.poolId = el.dataset.id; ui.slateId = null; ui.slip = []; ui.editId = null; ui.token = null; },
@@ -998,7 +1043,7 @@
       liveAt = Date.now(); liveErr = '';
       localStorage.setItem(SCORES_KEY, JSON.stringify(live));
       // Don't redraw the admin page under Jon while he is typing in it.
-      if (ui.tab === 'admin' && /INPUT|SELECT/.test((document.activeElement || {}).tagName)) return;
+      if (/admin/.test(ui.tab) && /INPUT|SELECT/.test((document.activeElement || {}).tagName)) return;
       scheduleRender(true);
     }).catch(function (e) { liveErr = e.message; scheduleRender(true); });
   }
